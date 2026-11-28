@@ -41,7 +41,7 @@
   - Added `json-file` log rotation (`max-size: 10m`, `max-file: 3`) on both containers and bounded internal `:8091` collector relay timeouts (`dial_timeout 3s`, `response_header_timeout 4s`) plus `TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256` in `deploy/Caddyfile`.
   - Updated `GET /mcp` (`Accept: text/event-stream`) in `internal/mcp/mcp.go` to return `405 Method Not Allowed` per the MCP `2025-03-26` Streamable HTTP specification so stateless clients never enter tight SSE EOF reconnect loops.
   - Replaced raw webhook body previews with structural-only shapes (`SummarizePayloadShape` in `internal/cell/webhook.go`), added email PII redaction (`[REDACTED:EMAIL]` in `internal/scrubber/scrubber.go`), and added a bounded per-subnet token-bucket rate limiter (`40 req/sec`, burst `120` -> `429 Too Many Requests` in `internal/server/server.go`) to prevent prompt-injection text exfiltration and single-subnet request floods.
-  - Added `MIT` open-source `LICENSE` (`GREYPIXEL ICT`) and `"license": "MIT"` in `plugin.json` for Automated MCP Directory & Glama license compliance verification.
+  - Added `MIT` open-source `LICENSE` (`GREYPIXEL ICT`), `"license": "MIT"` in `plugin.json`, and the Glama MCP directory verification badge in `README.md` (rendered solely via GitHub's Camo image proxy on `github.com`, leaving `traceflow.nl`'s `default-src 'none'` CSP untouched).
 
 ## 3. Hardening Recommendations for Self-Hosters
 
