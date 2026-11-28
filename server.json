@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "nl.traceflow/traceflow",
+  "title": "Traceflow - Zero-UI Telemetry, Webhook & Chaos Blackbox",
+  "description": "Zero-signup OTLP, webhook HMAC, HTTP/SSE chaos, and causal /diff blackbox for coding agents.",
+  "version": "1.0.0",
+  "websiteUrl": "https://traceflow.nl/llms.txt",
+  "repository": {
+    "url": "https://github.com/MichelGP/traceflow",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://traceflow.nl/mcp"
+    }
+  ]
+}

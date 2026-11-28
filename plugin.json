@@ -1,0 +1,21 @@
+{
+  "name": "traceflow",
+  "displayName": "Traceflow",
+  "version": "1.0.0",
+  "description": "Zero-UI ephemeral OpenTelemetry, webhook HMAC/schema, CSP, and HTTP/SSE chaos blackbox for coding agents, with verified Before/After latency Proof Receipts.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Mint a Traceflow cell, capture OTLP traces for my slow endpoint, and find any N+1 or waterfall bottlenecks",
+    "Create a Traceflow webhook sink to verify our outbound HMAC signature and JSON payload types",
+    "Test our HTTP client's retry backoff against a Traceflow 429,503,200 chaos sequence"
+  ],
+  "author": {
+    "name": "GREYPIXEL ICT",
+    "url": "https://greypixel.nl/"
+  },
+  "homepage": "https://traceflow.nl/llms.txt",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MichelGP/traceflow"
+  }
+}

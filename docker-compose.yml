@@ -1,0 +1,87 @@
+services:
+  traceflowd:
+    image: ${TRACEFLOW_IMAGE:-ghcr.io/michelgp/traceflow:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: traceflowd
+    restart: unless-stopped
+    environment:
+      TRACEFLOW_LISTEN: "0.0.0.0:8090"
+      TRACEFLOW_PUBLIC_URL: "https://traceflow.nl"
+      TRACEFLOW_TRUST_PROXY: "true"
+      TRACEFLOW_WISHLIST_PATH: "/var/lib/traceflow/wishlist.json"
+      TRACEFLOW_ADMIN_TOKEN: "${TRACEFLOW_ADMIN_TOKEN:-}"
+      # Optional operator self-telemetry relay (disabled by default; set TRACEFLOW_SELF_OTLP_ENDPOINT=http://caddy:8091
+      # and OTEL_COLLECTOR_HOST=<your-collector-host> in .env to stream self-observability metrics/spans).
+      TRACEFLOW_SELF_OTLP_ENDPOINT: "${TRACEFLOW_SELF_OTLP_ENDPOINT:-}"
+      TRACEFLOW_SELF_OTLP_HEADERS: "${TRACEFLOW_SELF_OTLP_HEADERS:-}"
+      TRACEFLOW_SELF_OTLP_INTERVAL: "${TRACEFLOW_SELF_OTLP_INTERVAL:-15s}"
+      TRACEFLOW_ENV: "${TRACEFLOW_ENV:-production}"
+      GOMEMLIMIT: "950MiB"
+    volumes:
+      - traceflow_wishlist:/var/lib/traceflow
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1152m
+    memswap_limit: 1152m
+    cpus: 1.5
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - traceflow_isolated
+
+  caddy:
+    image: caddy:2.10-alpine
+    container_name: traceflow-caddy
+    restart: unless-stopped
+    environment:
+      OTEL_COLLECTOR_HOST: "${OTEL_COLLECTOR_HOST:-collector.example.invalid}"
+      GODEBUG: "tlssha1=0"
+      GOMEMLIMIT: "300MiB"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    memswap_limit: 384m
+    cpus: 1.0
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - public_edge
+      - traceflow_isolated
+
+networks:
+  public_edge:
+    driver: bridge
+  # Kernel-enforced no-egress bridge: traceflowd can only reach caddy inside this isolated network.
+  traceflow_isolated:
+    driver: bridge
+    internal: true
+
+volumes:
+  traceflow_wishlist:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,72 @@
+(modern_tls) {
+	tls {
+		protocols tls1.2 tls1.3
+		ciphers TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384 TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+	}
+}
+
+(strict_edge_headers) {
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		Content-Security-Policy "default-src 'none'; script-src 'none'; style-src 'none'; img-src 'none'; font-src 'none'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; upgrade-insecure-requests"
+		X-Frame-Options "DENY"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
+		-Server
+	}
+	import modern_tls
+}
+
+www.traceflow.nl {
+	import strict_edge_headers
+	redir https://traceflow.nl{uri} 308
+}
+
+traceflow.nl {
+	import strict_edge_headers
+
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>remote_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+				request>client_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+				request>headers>Authorization delete
+				request>headers>Cookie delete
+				request>headers>X-Api-Key delete
+				request>headers>X-Traceflow-Token delete
+				request>headers>X-Traceflow-Hmac-Secret delete
+			}
+		}
+	}
+
+	reverse_proxy traceflowd:8090 {
+		header_up X-Traceflow-Client-Proto {http.request.proto}
+		header_up X-Traceflow-TLS-Version {http.request.tls.version}
+		header_up X-Traceflow-ALPN {http.request.tls.proto}
+		header_up X-Traceflow-Conn-Id "{http.request.remote.host}:{http.request.remote.port}"
+	}
+}
+
+# Internal-only OTLP relay (not published in docker-compose ports).
+# Allows traceflowd on the internal:true network to export self-telemetry to your external OTLP Collector over TLS.
+:8091 {
+	reverse_proxy https://{$OTEL_COLLECTOR_HOST}:443 {
+		header_up Host {$OTEL_COLLECTOR_HOST}
+		transport http {
+			tls
+			dial_timeout 3s
+			response_header_timeout 4s
+		}
+	}
+}
