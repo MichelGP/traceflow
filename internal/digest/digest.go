@@ -126,6 +126,19 @@ func BuildWithFindings(snap cell.Snapshot, opts Options) (string, []string) {
 			last.Method, last.Path, last.RawSize, emptyDash(last.HMACStatus), truncateStr(last.Preview, 120)))
 	}
 
+	if len(snap.Marks) > 0 {
+		mks := make([]model.Mark, 0, len(snap.Marks))
+		for _, m := range snap.Marks {
+			mks = append(mks, m)
+		}
+		sort.Slice(mks, func(i, j int) bool { return mks[i].Seq < mks[j].Seq })
+		var parts []string
+		for _, m := range mks {
+			parts = append(parts, fmt.Sprintf("%s@seq=%d", m.Name, m.Seq))
+		}
+		lines = append(lines, "MARKS: "+strings.Join(parts, ", "))
+	}
+
 	return truncateToBudget(lines, maxChars), tags
 }
 
@@ -297,8 +310,8 @@ func AnalyzeMCPToolsSchema(raw []byte) (string, error) {
 		toks := (len(encoded) + 3) / 4
 		totalTokens += toks
 		var warns []string
-		if toks > 250 {
-			warns = append(warns, "bloated_schema>250_tok")
+		if toks > 380 {
+			warns = append(warns, "bloated_schema>380_tok")
 		}
 		if strings.TrimSpace(desc) == "" {
 			warns = append(warns, "missing_description")

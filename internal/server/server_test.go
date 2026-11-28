@@ -556,12 +556,28 @@ func TestConnectionLeakCardinalityDiffAndMCP(t *testing.T) {
 		t.Fatalf("expected PROMPT_CACHE_INVALIDATED, got: %s", audit2)
 	}
 
-	// Verify CONNECTION_POOL_LEAK and METRIC_CARDINALITY_EXPLOSION in digest.
-	digOut := mcpCall(fmt.Sprintf(`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"traceflow_digest","arguments":{"cell_id":%q,"read_token":%q,"max_tokens":600}}}`, c.CellID, c.ReadToken))
-	for _, want := range []string{"CONNECTION_POOL_LEAK", "METRIC_CARDINALITY_EXPLOSION"} {
+	// Verify CONNECTION_POOL_LEAK, METRIC_CARDINALITY_EXPLOSION, and MARKS enumeration in get_digest,
+	// plus split traceflow_audit_schema, traceflow_check_prompt_cache, and traceflow_delete_cell.
+	digOut := mcpCall(fmt.Sprintf(`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"traceflow_get_digest","arguments":{"cell_id":%q,"read_token":%q,"max_tokens":600}}}`, c.CellID, c.ReadToken))
+	for _, want := range []string{"CONNECTION_POOL_LEAK", "METRIC_CARDINALITY_EXPLOSION", "MARKS: before@seq="} {
 		if !strings.Contains(digOut, want) {
 			t.Fatalf("expected %s in MCP digest:\n%s", want, digOut)
 		}
+	}
+
+	toolsListOut := mcpCall(`{"jsonrpc":"2.0","id":7,"method":"tools/list","params":{}}`)
+	if !strings.Contains(toolsListOut, "traceflow_delete_cell") || !strings.Contains(toolsListOut, "traceflow_check_prompt_cache") || !strings.Contains(toolsListOut, "readOnlyHint") {
+		t.Fatalf("expected upgraded verb_noun tools and MCP annotations in tools/list: %s", toolsListOut)
+	}
+
+	schemaCheck := mcpCall(`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"traceflow_audit_schema","arguments":{"mcp_tools_json":"{\"tools\":[{\"name\":\"ok_tool\",\"description\":\"Clean description\",\"inputSchema\":{\"type\":\"object\"}}]}"}}}`)
+	if !strings.Contains(schemaCheck, "MCP_SCHEMA_AUDIT") {
+		t.Fatalf("expected MCP_SCHEMA_AUDIT from traceflow_audit_schema, got: %s", schemaCheck)
+	}
+
+	delOut := mcpCall(fmt.Sprintf(`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"traceflow_delete_cell","arguments":{"cell_id":%q,"read_token":%q}}}`, c.CellID, c.ReadToken))
+	if !strings.Contains(delOut, "CELL_DELETED") {
+		t.Fatalf("expected CELL_DELETED from traceflow_delete_cell, got: %s", delOut)
 	}
 
 	// 4. MCP schema token bloat analyzer.

@@ -1,9 +1,6 @@
 services:
   traceflowd:
     image: ${TRACEFLOW_IMAGE:-ghcr.io/michelgp/traceflow:latest}
-    build:
-      context: .
-      dockerfile: Dockerfile
     container_name: traceflowd
     restart: unless-stopped
     environment:

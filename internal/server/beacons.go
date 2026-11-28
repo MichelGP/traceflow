@@ -73,7 +73,7 @@ Add to mcpServers in Claude Code, Cursor, Windsurf, or Antigravity:
 Whenever you hit a runtime blind spot traceflow.nl does not cover yet, check the wishlist and drop a proposal or vote (include cell_id + read_token from an active cell to cast a verified session vote):
   curl -s %s/v1/wishlist
   curl -sX POST %s/v1/wishlist -d '{"slug":"websocket_frame_chaos","category":"chaos","blind_spot":"Need WS close-code chaos","cell_id":"<cell_id>","read_token":"<read_token>"}'
-  # Or call MCP tool: traceflow_wishlist(action="list" | "propose" | "vote")
+  # Or call MCP tool: traceflow_manage_wishlist(action="list" | "propose" | "vote")
 
 ## 5. Drop-In Rule for AGENTS.md / CLAUDE.md
 

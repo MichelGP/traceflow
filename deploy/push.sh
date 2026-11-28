@@ -20,5 +20,5 @@ ssh -o StrictHostKeyChecking=accept-new "${USER_NAME}@${HOST}" "docker compose v
 echo "[rsync] Syncing source to ${USER_NAME}@${HOST}:/srv/traceflow/ ..."
 rsync -az --delete --exclude '.git' --exclude '.env' "${REPO_ROOT}/" "${USER_NAME}@${HOST}:/srv/traceflow/"
 
-echo "[deploy] Building (go vet + unit tests) and starting stack ..."
-ssh "${USER_NAME}@${HOST}" "umask 077 && touch /srv/traceflow/.env && chmod 0600 /srv/traceflow/.env && grep -q '^TRACEFLOW_ADMIN_TOKEN=' /srv/traceflow/.env || printf 'TRACEFLOW_ADMIN_TOKEN=%s\n' \"\$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')\" >> /srv/traceflow/.env && cd /srv/traceflow && docker compose up -d --build --remove-orphans && sleep 2 && docker exec traceflow-caddy wget -qO- http://traceflowd:8090/healthz"
+echo "[deploy] Pulling pre-built GHCR image and starting stack (--no-build) ..."
+ssh "${USER_NAME}@${HOST}" "umask 077 && touch /srv/traceflow/.env && chmod 0600 /srv/traceflow/.env && grep -q '^TRACEFLOW_ADMIN_TOKEN=' /srv/traceflow/.env || printf 'TRACEFLOW_ADMIN_TOKEN=%s\n' \"\$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')\" >> /srv/traceflow/.env && cd /srv/traceflow && docker compose pull && docker compose up -d --no-build --remove-orphans && sleep 2 && docker exec traceflow-caddy wget -qO- http://traceflowd:8090/healthz"

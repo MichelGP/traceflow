@@ -42,6 +42,7 @@
   - Updated `GET /mcp` (`Accept: text/event-stream`) in `internal/mcp/mcp.go` to return `405 Method Not Allowed` per the MCP `2025-03-26` Streamable HTTP specification so stateless clients never enter tight SSE EOF reconnect loops.
   - Replaced raw webhook body previews with structural-only shapes (`SummarizePayloadShape` in `internal/cell/webhook.go`), added email PII redaction (`[REDACTED:EMAIL]` in `internal/scrubber/scrubber.go`), and added a bounded per-subnet token-bucket rate limiter (`40 req/sec`, burst `120` -> `429 Too Many Requests` in `internal/server/server.go`) to prevent prompt-injection text exfiltration and single-subnet request floods.
   - Added `MIT` open-source `LICENSE` (`GREYPIXEL ICT`), `"license": "MIT"` in `plugin.json`, and the live Glama MCP connector score badge (`nl.traceflow/traceflow`) + directory backlinks in `README.md` (rendered solely via GitHub's Camo image proxy on `github.com`, leaving `traceflow.nl`'s `default-src 'none'` CSP untouched).
+  - Standardized all 10 MCP tool definitions onto `traceflow_<verb>_<noun>` naming (retaining backward-compatible aliases in `callTool`), added `traceflow_delete_cell` capability-authenticated early teardown, added MCP safety `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint: false`), and added strict JSON Schema regex/range bounds on `cell_id`, `read_token`, `slug`, `timeout_sec`, and `max_tokens`.
 
 ## 3. Hardening Recommendations for Self-Hosters
 
