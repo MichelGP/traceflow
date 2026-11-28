@@ -29,6 +29,7 @@ var (
 	reBearer    = regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}`)
 	reVendorKey = regexp.MustCompile(`\b(sk-[A-Za-z0-9_-]{16,}|rk_(?:live|test)_[A-Za-z0-9]{12,}|pk_(?:live|test)_[A-Za-z0-9]{12,}|whsec_[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|xox[baprs]-[A-Za-z0-9-]{16,}|AKIA[0-9A-Z]{16})\b`)
 	reJWT       = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{6,}\.eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{4,}\b`)
+	reEmail     = regexp.MustCompile(`(?i)\b[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,24}\b`)
 
 	// Matches SQL predicates with quoted string literals or large numeric IDs where $1 / ? placeholders were omitted.
 	reSQLQuotedLiteral = regexp.MustCompile(`(?i)\b(?:WHERE|AND|OR|VALUES|SET)\b[^;]*?(?:=\s*'[^']{1,}'|IN\s*\(\s*'[^']{1,}')`)
@@ -86,6 +87,9 @@ func ScrubPair(key, val string, now time.Time) (clean string, leaks []string, jw
 	if reVendorKey.MatchString(out) {
 		leaks = append(leaks, fmt.Sprintf("api_key_in_%s", strings.ToLower(key)))
 		out = reVendorKey.ReplaceAllString(out, "[REDACTED:KEY]")
+	}
+	if reEmail.MatchString(out) {
+		out = reEmail.ReplaceAllString(out, "[REDACTED:EMAIL]")
 	}
 	return out, leaks, jwtNote
 }

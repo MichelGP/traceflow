@@ -135,11 +135,92 @@ func AnalyzeWebhook(
 		}
 	}
 
-	preview, bodyLeaks := scrubber.ScrubFreeText(string(raw), 320)
-	ev.Preview = preview
+	_, bodyLeaks := scrubber.ScrubFreeText(string(raw), 4096)
+	ev.Preview = SummarizePayloadShape(raw)
 	ev.SecretLeaks = dedupeStrings(append(ev.SecretLeaks, bodyLeaks...))
 	ev.Warnings = dedupeStrings(ev.Warnings)
 	return ev, challengeBody
+}
+
+// SummarizePayloadShape renders only structural key names, types, numeric literals, and string byte lengths
+// (never raw string contents) so webhook sinks cannot be abused as arbitrary text exfiltration channels.
+func SummarizePayloadShape(raw []byte) string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return "empty"
+	}
+	if trimmed[0] == '{' {
+		dec := json.NewDecoder(bytes.NewReader(trimmed))
+		dec.UseNumber()
+		var obj map[string]any
+		if err := dec.Decode(&obj); err == nil {
+			keys := make([]string, 0, len(obj))
+			for k := range obj {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			var parts []string
+			limit := len(keys)
+			if limit > 8 {
+				limit = 8
+			}
+			for _, k := range keys[:limit] {
+				safeKey := sanitizeShapeKey(k)
+				parts = append(parts, fmt.Sprintf("%s:%s", safeKey, describeJSONValue(obj[k])))
+			}
+			if len(keys) > 8 {
+				parts = append(parts, fmt.Sprintf("+%d_more", len(keys)-8))
+			}
+			return "{" + strings.Join(parts, ", ") + "}"
+		}
+	}
+	if trimmed[0] == '[' {
+		var arr []any
+		if json.Unmarshal(trimmed, &arr) == nil {
+			return fmt.Sprintf("array(len=%d)", len(arr))
+		}
+	}
+	sum := sha256.Sum256(raw)
+	return fmt.Sprintf("raw_body(bytes=%d, sha256=%s)", len(raw), hex.EncodeToString(sum[:4]))
+}
+
+func sanitizeShapeKey(k string) string {
+	var b strings.Builder
+	for _, r := range k {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.' {
+			b.WriteRune(r)
+		}
+		if b.Len() >= 32 {
+			break
+		}
+	}
+	if b.Len() == 0 {
+		return "key"
+	}
+	return b.String()
+}
+
+func describeJSONValue(v any) string {
+	switch val := v.(type) {
+	case nil:
+		return "null"
+	case bool:
+		return fmt.Sprintf("bool(%t)", val)
+	case json.Number:
+		s := val.String()
+		if len(s) <= 24 {
+			return "num(" + s + ")"
+		}
+		return "num(len=" + strconv.Itoa(len(s)) + ")"
+	case string:
+		return fmt.Sprintf("str(%dB)", len(val))
+	case []any:
+		return fmt.Sprintf("arr(%d)", len(val))
+	case map[string]any:
+		return fmt.Sprintf("obj(%d)", len(val))
+	default:
+		return "val"
+	}
 }
 
 func verifyWebhookHMAC(hdr http.Header, raw []byte, secret string, tsAlready bool) (string, bool) {

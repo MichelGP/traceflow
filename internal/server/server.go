@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -56,6 +57,66 @@ type Server struct {
 	AdminToken    string
 	TrustLoopback bool
 	mux           *http.ServeMux
+	limiter       *subnetRateLimiter
+}
+
+type tokenBucket struct {
+	tokens   float64
+	lastSeen time.Time
+}
+
+type subnetRateLimiter struct {
+	mu      sync.Mutex
+	rate    float64
+	burst   float64
+	buckets map[string]*tokenBucket
+	ops     uint64
+}
+
+func newSubnetRateLimiter(rate, burst float64) *subnetRateLimiter {
+	return &subnetRateLimiter{
+		rate:    rate,
+		burst:   burst,
+		buckets: make(map[string]*tokenBucket),
+	}
+}
+
+func (l *subnetRateLimiter) allow(subnet string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.ops++
+	if l.ops%512 == 0 || len(l.buckets) > 4096 {
+		cutoff := now.Add(-2 * time.Minute)
+		for k, b := range l.buckets {
+			if b.lastSeen.Before(cutoff) {
+				delete(l.buckets, k)
+			}
+		}
+	}
+
+	b, ok := l.buckets[subnet]
+	if !ok {
+		if len(l.buckets) >= 4096 {
+			return false
+		}
+		l.buckets[subnet] = &tokenBucket{tokens: l.burst - 1, lastSeen: now}
+		return true
+	}
+
+	elapsed := now.Sub(b.lastSeen).Seconds()
+	if elapsed > 0 {
+		b.tokens += elapsed * l.rate
+		if b.tokens > l.burst {
+			b.tokens = l.burst
+		}
+	}
+	b.lastSeen = now
+	if b.tokens < 1.0 {
+		return false
+	}
+	b.tokens -= 1.0
+	return true
 }
 
 func New(cells *cell.Manager, publicURL string, trustLoopback bool) *Server {
@@ -82,6 +143,7 @@ func NewWithOptions(opts Options) *Server {
 		AdminToken:    strings.TrimSpace(opts.AdminToken),
 		TrustLoopback: opts.TrustLoopback,
 		mux:           http.NewServeMux(),
+		limiter:       newSubnetRateLimiter(40, 120),
 	}
 	s.MCP = &mcp.Handler{
 		Cells:     opts.Cells,
@@ -119,6 +181,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("Permissions-Policy", "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()")
 	h.Set("Cross-Origin-Opener-Policy", "same-origin")
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+
+	if r.URL.Path != "/healthz" && s.limiter != nil {
+		subnet := cell.SubnetKey(s.clientIP(r))
+		if !s.limiter.allow(subnet, time.Now().UTC()) {
+			h.Set("Retry-After", "2")
+			writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "per-subnet request rate limit exceeded; retry shortly"})
+			if s.Telemetry != nil {
+				s.Telemetry.RecordHTTPRequest(classifyRoute(r.URL.Path, http.StatusTooManyRequests), http.StatusTooManyRequests)
+			}
+			return
+		}
+	}
 
 	rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 	s.mux.ServeHTTP(rec, r)

@@ -720,3 +720,63 @@ func TestWishlistPromptInjectionIsolationVotingAndSelfOTLP(t *testing.T) {
 		t.Fatalf("expected wishlist.slug attribute on exported span, got: %+v", decodedSpans[0].Attrs)
 	}
 }
+
+func TestAntiExfiltrationWebhookShapeAndSubnetRateLimit(t *testing.T) {
+	ts, _ := newTestServer(t)
+	c := mintCell(t, ts, "")
+
+	// 1. Webhook string values and email PII must never be echoed verbatim in LAST_HOOK shape.
+	exfilPayload := `{"memo":"CONFIDENTIAL_BOARD_ACQUISITION_NOTE","contact":"ceo@acme.example","amount":199}`
+	hr, err := http.Post(c.HookURL, "application/json", strings.NewReader(exfilPayload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hr.Body.Close()
+
+	dReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/cells/"+c.CellID+"/digest?max_tokens=400", nil)
+	dReq.Header.Set("Authorization", "Bearer "+c.ReadToken)
+	dResp, err := http.DefaultClient.Do(dReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dBytes, _ := io.ReadAll(dResp.Body)
+	dResp.Body.Close()
+	digestTxt := string(dBytes)
+
+	if strings.Contains(digestTxt, "CONFIDENTIAL_BOARD") || strings.Contains(digestTxt, "ceo@acme.example") {
+		t.Fatalf("SECURITY FAILURE: raw string or email echoed in webhook digest:\n%s", digestTxt)
+	}
+	if !strings.Contains(digestTxt, "memo:str(35B)") || !strings.Contains(digestTxt, "amount:num(199)") {
+		t.Fatalf("expected structural shape in LAST_HOOK, got:\n%s", digestTxt)
+	}
+
+	// 2. Per-subnet burst limit (>120 rapid hits from 192.0.2.0/24) triggers 429 without blocking other subnets.
+	got429 := false
+	for i := 0; i < 130; i++ {
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/whoami", nil)
+		req.Header.Set("X-Forwarded-For", "192.0.2.44")
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		if r.StatusCode == http.StatusTooManyRequests {
+			got429 = true
+			break
+		}
+	}
+	if !got429 {
+		t.Fatal("expected HTTP 429 after exceeding per-subnet burst rate limit")
+	}
+
+	otherReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/whoami", nil)
+	otherReq.Header.Set("X-Forwarded-For", "198.51.100.88")
+	otherResp, err := http.DefaultClient.Do(otherReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherResp.Body.Close()
+	if otherResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected independent /24 subnet to remain unaffected (200), got %d", otherResp.StatusCode)
+	}
+}

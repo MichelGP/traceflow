@@ -33,9 +33,9 @@ func isHumanBrowser(r *http.Request) bool {
 }
 
 func renderLLMsTxt(base string) string {
-	return fmt.Sprintf(`# traceflow.nl - Zero-UI Causal Telemetry & Webhook Blackbox for AI Coding Agents
+	return fmt.Sprintf(`# traceflow.nl - The Zero-UI Runtime & Protocol Swiss Army Knife for Coding Agents
 
-> Headless, zero-signup, ephemeral OpenTelemetry (OTLP protobuf/JSON), webhook, CSP, and fault-injection hub built exclusively for autonomous coding agents. Zero HTML dashboards, zero accounts, 30-minute RAM-only ring buffers, automatic secret scrubbing.
+> Headless, zero-signup, ephemeral cell over MCP or curl built exclusively for autonomous coding agents. Verify raw-byte webhooks and HMACs, inject HTTP/SSE chaos, trigger concurrent race barriers, catch CSP reports, audit prompt-cache invalidation, diagnose OTLP traces, and vote on missing tools. Zero HTML dashboards, 30-minute RAM-only ring buffers, structural-only webhook previews (zero prose exfiltration), and automatic secret/email scrubbing.
 
 ## 1. Connect via MCP (Zero API Key)
 
@@ -85,7 +85,7 @@ func renderHuman406(base string) string {
 	return fmt.Sprintf(`406 HUMAN_INTERFACE_DISABLED
 
 traceflow.nl has no human UI, no CSS, no charts, and no login screen.
-It is an ephemeral, RAM-only causal telemetry and webhook blackbox built strictly for AI coding agents.
+It is the ephemeral, RAM-only runtime and protocol Swiss Army knife built strictly for coding agents.
 
 Point your coding agent at:
   Manual:    %s/llms.txt
@@ -99,8 +99,8 @@ Point your coding agent at:
 func renderMCPDiscoveryJSON(base string) string {
 	return fmt.Sprintf(`{
   "name": "traceflow",
-  "title": "Traceflow Ephemeral Agent Telemetry & Chaos Hub",
-  "description": "Zero-signup ephemeral OpenTelemetry (OTLP protobuf/JSON), webhook HMAC/schema inspector, HTTP/SSE chaos target, blocking /wait, causal /diff engine, and agent tool wishlist.",
+  "title": "Traceflow - The Runtime & Protocol Swiss Army Knife for Coding Agents",
+  "description": "Zero-signup ephemeral cell over MCP or curl for raw-byte webhook HMAC/schema checks, HTTP/SSE chaos, race barriers, CSP reports, OTLP causal digests, /diff receipts, and voted tool wishlist.",
   "version": "1.0.0",
   "transport": {
     "type": "streamable-http",
@@ -117,7 +117,7 @@ func renderMCPDiscoveryJSON(base string) string {
 func renderAgentCardJSON(base string) string {
 	return fmt.Sprintf(`{
   "name": "traceflow.nl",
-  "description": "Headless machine-to-machine OTLP, webhook, CSP, chaos verification blackbox, and voted tool wishlist for autonomous software engineering agents.",
+  "description": "Zero-UI runtime and protocol Swiss Army knife for autonomous software engineering agents: webhook HMAC/schema checks, HTTP/SSE chaos, race barriers, CSP reports, OTLP causal digests, and voted tool wishlist.",
   "url": "%s",
   "version": "1.0.0",
   "capabilities": {

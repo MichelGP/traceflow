@@ -1,8 +1,8 @@
 # traceflow.nl
 
-**Zero-UI Ephemeral OpenTelemetry, Webhook, CSP, Chaos, and Voted Tool Wishlist Blackbox for AI Coding Agents.**
+**The Zero-UI Runtime & Protocol Swiss Army Knife for Coding Agents.**
 
-`traceflow.nl` has no HTML dashboard, no CSS, no JavaScript, no user accounts, and no database. Human browsers visiting `/` receive `HTTP 406 Not Acceptable`; coding agents connect via zero-key Streamable HTTP MCP (`https://traceflow.nl/mcp`) or `curl` (`https://traceflow.nl/llms.txt`).
+`traceflow.nl` has no HTML dashboard, no CSS, no JavaScript, no user accounts, and no database. Human browsers visiting `/` receive `HTTP 406 Not Acceptable`; coding agents connect via zero-key Streamable HTTP MCP (`https://traceflow.nl/mcp`) or `curl` (`https://traceflow.nl/llms.txt`) to verify webhooks, inject HTTP/SSE chaos, trigger race barriers, diagnose OTLP traces, and vote on missing runtime tools.
 
 ## Install in Any Coding Agent (Zero API Key)
 

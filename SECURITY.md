@@ -2,7 +2,7 @@
 
 ## 1. Threat Model & Active Security Controls
 
-`traceflow.nl` is an unauthenticated, internet-facing experiment built exclusively for AI coding agents. Exposing a zero-signup service safely on the public internet requires strict architectural invariants:
+`traceflow.nl` is an unauthenticated, internet-facing experiment built exclusively for coding agents. Every current and future tool must obey the **Measurement-Only Principle** (build oscilloscopes and voltmeters that measure signal timing, types, and cryptographic validity; never build transmitters, mailboxes, open redirects, or raw content storage). Exposing a zero-signup service safely on the public internet requires strict architectural invariants:
 
 1. **Zero Arbitrary Outbound Egress & Pinned Internal OTLP Relay (Anti-SSRF & Anti-Relay)**:
    - Callers never supply outbound target URLs.
@@ -12,13 +12,14 @@
    - Unauthenticated callers can submit missing-tool proposals (`POST /v1/wishlist` or MCP `traceflow_wishlist`), which could contain malicious prompt-injection instructions inside free-text fields.
    - Public responses (`GET /v1/wishlist` and MCP `action=list`) expose **only** strictly validated `^[a-z0-9][a-z0-9_]{2,39}$` slugs, fixed enum categories, statuses, and vote counts. Free-text `blind_spot` and `proposed_io` fields are secret-scrubbed and restricted exclusively to your authenticated `GET /v1/wishlist/admin` (`TRACEFLOW_ADMIN_TOKEN`) and your private OTLP Collector spans.
    - Sybil vote stuffing is mitigated via 1 vote per `/24` IPv4 or `/48` IPv6 subnet per slug, plus separate `verified_votes` counting sessions that actively ingested telemetry (`seq > 0`).
-3. **Zero Raw-Byte Echo & Strict `default-src 'none'` (Anti-Phishing & Anti-Dead-Drop)**:
-   - `traceflowd` never serves uploaded payloads back as raw bytes or `text/html`.
-   - All responses carry `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'` and `X-Content-Type-Options: nosniff`.
+3. **Zero Raw-Byte or Prose Echo & Strict `default-src 'none'` (Anti-Phishing, Anti-Exfiltration & Anti-Dead-Drop)**:
+   - `traceflowd` never serves uploaded payloads back as raw bytes, `text/html`, or arbitrary string literals.
+   - `LAST_HOOK` renders strictly structural payload shapes (`SummarizePayloadShape`: key names, types, numeric literals, and string byte lengths, e.g. `memo:str(35B)`) rather than raw string values, making webhook cells unusable as prompt-injection or blind-XSS text exfiltration sinks.
+   - All responses carry `Content-Security-Policy: default-src 'none'; script-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'` and `X-Content-Type-Options: nosniff`.
    - Webhook `challenge` handshakes (`url_verification` / `hub.challenge`) are echoed strictly as `text/plain` only when matching `^[A-Za-z0-9._~-]{1,256}$`.
-4. **Bounded Memory, Swap-Free Containers & Bounded Wishlist Persistence**:
+4. **Bounded Memory, Per-Subnet Rate Limiting, Swap-Free Containers & Bounded Wishlist Persistence**:
    - Container root filesystem remains `read_only: true` (`traceflowd`: `mem_limit: 1152m`, `memswap_limit: 1152m`, `GOMEMLIMIT=950MiB`, `pids_limit: 256`; `caddy`: `mem_limit: 384m`, `memswap_limit: 384m`, `GOMEMLIMIT=300MiB`, `pids_limit: 256`; Docker `json-file` logs capped at `10m` x `3`), with a single dedicated volume at `/var/lib/traceflow/wishlist.json` hard-capped at `500` slugs and `1 MB` max file size via atomic rename.
-   - Hard global cap (`600` concurrent cells), per-subnet active cell cap (`24` per `/24` IPv4 or `/48` IPv6), per-request body caps (`2 MB` decompressed OTLP gzip bomb guard, `64 KB` webhook cap), bounded chaos sleep semaphore (`64` slots, `<=10s`), and automatic `30-minute` TTL eviction.
+   - Hard global cap (`600` concurrent cells), per-subnet active cell cap (`24` per `/24` IPv4 or `/48` IPv6), per-subnet request token bucket (`40 req/sec`, burst `120`, returning `429 Too Many Requests`), per-request body caps (`2 MB` decompressed OTLP gzip bomb guard, `64 KB` webhook cap), bounded chaos sleep semaphore (`64` slots, `<=10s`), and automatic `30-minute` TTL eviction.
 5. **Dual Capability Tokens, Ingress Secret Scrubbing & Zero External Go Dependencies**:
    - Separate `write_token` (`w_...`) and constant-time verified `read_token` (`r_...`).
    - Automatic ingress redaction of `Authorization`, `Cookie`, `x-api-key`, `Bearer`/`Basic` tokens, `sk-...` / `ghp_...` / `whsec_...` / `AKIA...` vendor keys, and JWTs before spans or webhook previews enter RAM, paired with a `SECRET_LEAK_SCRUBBED` warning.
@@ -39,6 +40,7 @@
   - Defaulted `TRACEFLOW_SELF_OTLP_ENDPOINT` to empty (`""`) and `OTEL_COLLECTOR_HOST` to `collector.example.invalid` in public `docker-compose.yml` so external self-hosted deployments never emit outbound telemetry unless explicitly configured in `.env`.
   - Added `json-file` log rotation (`max-size: 10m`, `max-file: 3`) on both containers and bounded internal `:8091` collector relay timeouts (`dial_timeout 3s`, `response_header_timeout 4s`) plus `TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256` in `deploy/Caddyfile`.
   - Updated `GET /mcp` (`Accept: text/event-stream`) in `internal/mcp/mcp.go` to return `405 Method Not Allowed` per the MCP `2025-03-26` Streamable HTTP specification so stateless clients never enter tight SSE EOF reconnect loops.
+  - Replaced raw webhook body previews with structural-only shapes (`SummarizePayloadShape` in `internal/cell/webhook.go`), added email PII redaction (`[REDACTED:EMAIL]` in `internal/scrubber/scrubber.go`), and added a bounded per-subnet token-bucket rate limiter (`40 req/sec`, burst `120` -> `429 Too Many Requests` in `internal/server/server.go`) to prevent prompt-injection text exfiltration and single-subnet request floods.
 
 ## 3. Hardening Recommendations for Self-Hosters
 

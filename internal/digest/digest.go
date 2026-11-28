@@ -122,8 +122,8 @@ func BuildWithFindings(snap cell.Snapshot, opts Options) (string, []string) {
 
 	if len(hooks) > 0 {
 		last := hooks[len(hooks)-1]
-		lines = append(lines, fmt.Sprintf("LAST_HOOK: %s %s (%dB, hmac=%s) preview=%q",
-			last.Method, last.Path, last.RawSize, emptyDash(last.HMACStatus), truncateStr(last.Preview, 100)))
+		lines = append(lines, fmt.Sprintf("LAST_HOOK: %s %s (%dB, hmac=%s) shape=%q",
+			last.Method, last.Path, last.RawSize, emptyDash(last.HMACStatus), truncateStr(last.Preview, 120)))
 	}
 
 	return truncateToBudget(lines, maxChars), tags
