@@ -176,6 +176,33 @@ func (e *Exporter) RecordHTTPRequest(route string, statusCode int) {
 	e.mu.Unlock()
 }
 
+// ClassifyMCPTool bounds the mcp.tool metric label to known canonical and legacy
+// tool names, collapsing arbitrary scanner probes (such as randomized verify/index
+// probes) into "unknown" to prevent unbounded memory and time-series growth.
+func ClassifyMCPTool(tool string) string {
+	switch strings.TrimSpace(tool) {
+	case "traceflow_create_cell",
+		"traceflow_delete_cell",
+		"traceflow_wait_events",
+		"traceflow_wait",
+		"traceflow_get_digest",
+		"traceflow_digest",
+		"traceflow_inspect_trace",
+		"traceflow_save_mark",
+		"traceflow_mark",
+		"traceflow_compare_marks",
+		"traceflow_diff",
+		"traceflow_audit_schema",
+		"traceflow_check_prompt_cache",
+		"traceflow_audit_ai",
+		"traceflow_manage_wishlist",
+		"traceflow_wishlist":
+		return strings.TrimSpace(tool)
+	default:
+		return "unknown"
+	}
+}
+
 func (e *Exporter) RecordMCPCall(tool string, isErr bool, userAgent, clientName string) {
 	if e == nil {
 		return
@@ -186,7 +213,7 @@ func (e *Exporter) RecordMCPCall(tool string, isErr bool, userAgent, clientName 
 	}
 	fam := ClassifyAgentFamily(userAgent, clientName)
 	e.mu.Lock()
-	e.mcpCounts[mcpKey{tool: sanitizeBounded(tool, 48), status: status, agentFamily: fam}]++
+	e.mcpCounts[mcpKey{tool: ClassifyMCPTool(tool), status: status, agentFamily: fam}]++
 	e.mu.Unlock()
 }
 
@@ -524,14 +551,6 @@ func parseHeaders(raw string) map[string]string {
 		}
 	}
 	return out
-}
-
-func sanitizeBounded(s string, max int) string {
-	s = strings.TrimSpace(s)
-	if len(s) > max {
-		return s[:max]
-	}
-	return s
 }
 
 func randHex(n int) string {
