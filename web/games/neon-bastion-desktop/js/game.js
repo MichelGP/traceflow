@@ -17,6 +17,15 @@ const LOCAL_SCORES_KEY = 'traceflow-arcade:scores:neon-bastion-desktop';
 const TARGET_WAVES = 20;
 const STREAK_WINDOW = 3.2;
 
+function pointToSegmentDist(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const l2 = dx * dx + dy * dy;
+  if (l2 <= 1e-6) return { dist: Math.hypot(px - x1, py - y1), frac: 0 };
+  const frac = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l2));
+  return { dist: Math.hypot(px - (x1 + frac * dx), py - (y1 + frac * dy)), frac };
+}
+
 class NeonBastionOverdrive {
   constructor() {
     this.canvas = document.getElementById('ov-canvas');
@@ -45,7 +54,7 @@ class NeonBastionOverdrive {
     this.autoWaveTimer = 0;
     this.waveActive = false;
 
-    this.gold = 185;
+    this.gold = 175;
     this.lives = 20;
     this.wave = 0;
     this.score = 0;
@@ -352,7 +361,7 @@ class NeonBastionOverdrive {
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT') return;
       const k = e.key.toLowerCase();
-      const wepKeys = ['pulse', 'laser', 'rocket', 'grenade', 'drone', 'emp'];
+      const wepKeys = ['pulse', 'plasma', 'rocket', 'grenade', 'drone', 'cryo'];
       if (k >= '1' && k <= '6') {
         this._selectBuildWeapon(wepKeys[Number(k) - 1]);
       } else if (k === ' ') {
@@ -421,7 +430,7 @@ class NeonBastionOverdrive {
     this.autoWave = false;
     this.autoWaveTimer = 0;
     this.waveActive = false;
-    this.gold = 185;
+    this.gold = 175;
     this.lives = 20;
     this.wave = 0;
     this.score = 0;
@@ -490,17 +499,20 @@ class NeonBastionOverdrive {
       salvo: def.salvo || 1,
       clusters: def.clusters || 0,
       slow: def.slow || 0,
+      slowDur: def.slowDur || 3.2,
       vuln: def.vuln || 1,
+      shieldMult: def.shieldMult || 3.4,
+      pierce: def.pierce || 0,
+      pierceDecay: def.pierceDecay || 1,
+      beamWidth: def.beamWidth || 16,
       droneCap: def.drones || 0,
       color: def.color,
-      prio: 'first',
+      prio: def.id === 'plasma' ? 'strong' : 'first',
       kills: 0,
       cooldown: 0,
       angle: 0,
       recoil: 0,
       barrelFlip: 1,
-      lockTarget: null,
-      lockTime: 0,
     };
     this.towers.push(tower);
     if (tower.type === 'drone') this._syncHangarDrones(tower);
@@ -532,7 +544,7 @@ class NeonBastionOverdrive {
 
   _upgradeCost(t) {
     const def = TOWER_DEFS[t.type];
-    return Math.round(def.upgradeBase * Math.pow(1.75, t.level - 1));
+    return Math.round(def.upgradeBase * Math.pow(1.72, t.level - 1));
   }
 
   _upgradeSelected() {
@@ -546,13 +558,22 @@ class NeonBastionOverdrive {
     this.gold -= cost;
     t.spent += cost;
     t.level++;
-    t.damage = Math.round(t.damage * 1.42);
+    t.damage = Math.round(t.damage * 1.44);
     t.range = Math.round(t.range * 1.08);
     t.fireRate = Math.max(0.16, t.fireRate * 0.91);
-    if (t.type === 'pulse' && t.level >= 3) t.splash = t.level === 4 ? 54 : 40;
-    if (t.type === 'rocket') { t.salvo = Math.min(4, t.salvo + 1); t.splash += 10; }
-    if (t.type === 'grenade') { t.clusters = Math.min(6, t.clusters + 1); t.splash += 8; }
-    if (t.type === 'emp') { t.slow = Math.min(0.60, t.slow + 0.05); t.vuln = Math.min(1.42, t.vuln + 0.05); t.splash = t.range; }
+    if (t.type === 'pulse' && t.level >= 3) t.splash = t.level === 4 ? 50 : 38;
+    if (t.type === 'plasma') t.pierce++;
+    if (t.type === 'rocket') {
+      if (t.level >= 3) t.salvo = Math.min(4, t.salvo + 1);
+      t.splash += 6;
+    }
+    if (t.type === 'grenade') t.clusters = Math.min(5, t.clusters + 1);
+    if (t.type === 'cryo') {
+      t.slow = Math.min(0.68, t.slow + 0.07);
+      t.vuln = Math.min(1.40, t.vuln + 0.06);
+      t.slowDur += 0.4;
+      t.splash += 10;
+    }
     if (t.type === 'drone') { t.droneCap = Math.min(4, t.droneCap + 1); this._syncHangarDrones(t); }
 
     this.audio.playPlace(true);
@@ -834,12 +855,12 @@ class NeonBastionOverdrive {
     this.dom.inspEmpty.classList.add('hidden');
     this.dom.inspBody.classList.remove('hidden');
 
-    const extraLbl = t.type === 'rocket' ? 'SALVO' : (t.type === 'grenade' ? 'CLUSTERS' : (t.type === 'drone' ? 'DRONES' : (t.type === 'emp' ? 'SLOW' : 'SPLASH')));
-    const extraVal = t.type === 'rocket' ? `${t.salvo}×` : (t.type === 'grenade' ? `${t.clusters}×` : (t.type === 'drone' ? `${t.droneCap}` : (t.type === 'emp' ? `${Math.round(t.slow * 100)}%` : `${t.splash}px`)));
+    const extraLbl = t.type === 'plasma' ? 'PIERCE' : (t.type === 'rocket' ? 'SALVO' : (t.type === 'grenade' ? 'CLUSTERS' : (t.type === 'drone' ? 'DRONES' : (t.type === 'cryo' ? 'SLOW' : 'SPLASH'))));
+    const extraVal = t.type === 'plasma' ? `${t.pierce}×` : (t.type === 'rocket' ? `${t.salvo}×` : (t.type === 'grenade' ? `${t.clusters}×` : (t.type === 'drone' ? `${t.droneCap}` : (t.type === 'cryo' ? `${Math.round(t.slow * 100)}%` : `${t.splash}px`))));
     this.dom.inspStats.innerHTML = `
       <div><span>DMG</span><strong>${t.damage}</strong></div>
       <div><span>RNG</span><strong>${t.range}</strong></div>
-      <div><span>RATE</span><strong>${t.type === 'laser' ? 'BEAM' : `${(1 / t.fireRate).toFixed(1)}/s`}</strong></div>
+      <div><span>RATE</span><strong>${(1 / t.fireRate).toFixed(1)}/s</strong></div>
       <div><span>${extraLbl}</span><strong>${extraVal}</strong></div>
     `;
 
@@ -958,7 +979,11 @@ class NeonBastionOverdrive {
     // Move enemies along their assigned lane
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
-      if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
+      if (e.slowTimer > 0) {
+        e.slowTimer = Math.max(0, e.slowTimer - dt);
+        if (e.slowTimer <= 0) e.slowAmt = 0;
+      }
+      if (e.dashSuppress > 0) e.dashSuppress = Math.max(0, e.dashSuppress - dt);
       if (e.vulnTimer > 0) e.vulnTimer = Math.max(0, e.vulnTimer - dt);
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt * 6);
       if (e.regen > 0 && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.regen * dt);
@@ -969,7 +994,7 @@ class NeonBastionOverdrive {
       }
 
       let dashMult = 1;
-      if (e.dash) {
+      if (e.dash && e.dashSuppress <= 0) {
         e.dashPhase += dt * 3.4;
         if (Math.sin(e.dashPhase) > 0.68) dashMult = 1.72;
       }
@@ -1007,42 +1032,10 @@ class NeonBastionOverdrive {
       }
     }
 
-    // Towers logic
+    // Towers logic (6 simulation-balanced Overdrive weapons!)
     for (const t of this.towers) {
       if (t.cooldown > 0) t.cooldown -= dt;
-      if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - dt * 8);
-
-      if (t.type === 'laser') {
-        let tgt = t.lockTarget;
-        if (!tgt || !this.enemies.includes(tgt) || Math.hypot(tgt.x - t.x, tgt.y - t.y) > t.range) {
-          tgt = this._pickTarget(t.x, t.y, t.range, t.prio);
-          t.lockTarget = tgt;
-          t.lockTime = 0;
-        }
-        if (tgt) {
-          t.angle = Math.atan2(tgt.y - t.y, tgt.x - t.x);
-          t.lockTime = Math.min(2.6, t.lockTime + dt);
-          const ramp = 1 + (t.lockTime / 2.6) * 1.5;
-          const dps = t.damage * ramp;
-          this.beams.push({ x1: t.x + Math.cos(t.angle) * 14, y1: t.y + Math.sin(t.angle) * 14, x2: tgt.x, y2: tgt.y, color: '#f43f5e', width: 2 + ramp * 1.6, life: 0.12 });
-          if (Math.random() < 0.35) this._emitBurst(tgt.x, tgt.y, '#fde047', 1, 80);
-          this._damageEnemy(tgt, dps * dt, true, t, false);
-
-          if (t.level >= 3) {
-            let chained = 0;
-            const maxChain = t.level === 4 ? 2 : 1;
-            for (const other of this.enemies) {
-              if (other === tgt || chained >= maxChain) continue;
-              if (Math.hypot(other.x - tgt.x, other.y - tgt.y) <= 88) {
-                this.beams.push({ x1: tgt.x, y1: tgt.y, x2: other.x, y2: other.y, color: '#fda4af', width: 1.8, life: 0.1 });
-                this._damageEnemy(other, dps * 0.45 * dt, true, t, false);
-                chained++;
-              }
-            }
-          }
-        }
-        continue;
-      }
+      if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - dt * 7);
 
       if (t.type === 'drone') continue;
 
@@ -1052,9 +1045,74 @@ class NeonBastionOverdrive {
 
       t.angle = Math.atan2(target.y - t.y, target.x - t.x);
       t.cooldown = t.fireRate;
-      t.recoil = 1;
+      t.recoil = t.type === 'plasma' ? 1.6 : 1;
 
-      if (t.type === 'pulse') {
+      if (t.type === 'plasma') {
+        // Slower-shooting Heavy Piercing Plasma Rail-Cannon: punches straight through 5..8 critters!
+        const mx = t.x + Math.cos(t.angle) * 18;
+        const my = t.y + Math.sin(t.angle) * 18;
+        const ex = t.x + Math.cos(t.angle) * t.range;
+        const ey = t.y + Math.sin(t.angle) * t.range;
+        this.audio.playShot('plasma');
+        this._emitMuzzleFlash(mx, my, 20, '#f43f5e', 0.14);
+
+        const hits = [];
+        for (const e of this.enemies) {
+          const { dist, frac } = pointToSegmentDist(e.x, e.y, t.x, t.y, ex, ey);
+          if (dist <= e.radius + t.beamWidth) hits.push({ frac, e });
+        }
+        hits.sort((a, b) => a.frac - b.frac);
+
+        const pierced = hits.slice(0, Math.max(2, t.pierce));
+        let endX = ex;
+        let endY = ey;
+        if (pierced.length > 0 && pierced.length >= t.pierce) {
+          const last = pierced[pierced.length - 1].e;
+          endX = last.x + Math.cos(t.angle) * 18;
+          endY = last.y + Math.sin(t.angle) * 18;
+        }
+        pierced.forEach(({ e }, idx) => {
+          const shieldBonus = e.shield > 0 ? 1.25 : 1;
+          const dmg = t.damage * shieldBonus * Math.pow(t.pierceDecay, idx);
+          this._emitBurst(e.x, e.y, idx === 0 ? '#fde047' : '#fb7185', 6, 135);
+          this._damageEnemy(e, dmg, true, t, false);
+        });
+        this.beams.push({
+          x1: mx,
+          y1: my,
+          x2: endX,
+          y2: endY,
+          color: '#f43f5e',
+          width: 6 + t.level * 1.2,
+          life: 0.28,
+          maxLife: 0.28,
+          plasmaRail: true,
+        });
+      } else if (t.type === 'cryo') {
+        // Dedicated Cryo Spire: long-range frost bolt -> icy slow & brittle shatter nova!
+        const mx = t.x + Math.cos(t.angle) * 14;
+        const my = t.y + Math.sin(t.angle) * 14;
+        this.audio.playShot('cryo');
+        this._emitMuzzleFlash(mx, my, 14, '#22d3ee', 0.11);
+        this.projectiles.push({
+          kind: 'cryo',
+          owner: t,
+          x: mx,
+          y: my,
+          vx: Math.cos(t.angle) * 560,
+          vy: Math.sin(t.angle) * 560,
+          target,
+          speed: 560,
+          damage: t.damage,
+          splash: t.splash,
+          slow: t.slow,
+          slowDur: t.slowDur,
+          vuln: t.vuln,
+          shieldMult: t.shieldMult,
+          color: '#22d3ee',
+          life: 1.2,
+        });
+      } else if (t.type === 'pulse') {
         t.barrelFlip *= -1;
         const px = -Math.sin(t.angle) * 4 * t.barrelFlip;
         const py = Math.cos(t.angle) * 4 * t.barrelFlip;
@@ -1088,24 +1146,6 @@ class NeonBastionOverdrive {
           t: 0, dur: 0.48, arcH: 52, damage: t.damage, splash: t.splash,
           clusters: t.clusters, isCluster: false,
         });
-      } else if (t.type === 'emp') {
-        this.audio.playShot('emp');
-        this._emitShockwave(t.x, t.y, '#22d3ee', t.range, 2.8);
-        this._emitMuzzleFlash(t.x, t.y, 32, '#22d3ee', 0.15);
-        for (let j = this.enemies.length - 1; j >= 0; j--) {
-          const e = this.enemies[j];
-          if (Math.hypot(e.x - t.x, e.y - t.y) <= t.range) {
-            e.slowTimer = 2.4;
-            e.slowAmt = Math.max(e.slowAmt, t.slow);
-            e.vulnTimer = 3.0;
-            e.vulnMult = Math.max(e.vulnMult || 1, t.vuln);
-            if (e.shield > 0) {
-              e.shield = Math.max(0, e.shield - t.damage * 3.8);
-              e.shieldRegenDelay = 3.5;
-            }
-            this._damageEnemy(e, t.damage, true, t, false);
-          }
-        }
       }
     }
 
@@ -1169,7 +1209,11 @@ class NeonBastionOverdrive {
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         if (d <= p.target.radius + 9) {
-          this._explodeAt(p.x, p.y, p.damage, p.splash, p.color, p.owner, p.kind === 'rocket');
+          if (p.kind === 'cryo') {
+            this._cryoNovaAt(p.x, p.y, p.splash, p.damage, p.slow, p.slowDur, p.vuln, p.shieldMult, p.owner);
+          } else {
+            this._explodeAt(p.x, p.y, p.damage, p.splash, p.color, p.owner, p.kind === 'rocket');
+          }
           this.projectiles.splice(i, 1);
         }
       } else {
@@ -1186,16 +1230,16 @@ class NeonBastionOverdrive {
         this.grenades.splice(i, 1);
         this._explodeAt(g.tx, g.ty, g.damage, g.splash, '#a3e635', g.owner, !g.isCluster);
         if (!g.isCluster) {
-          this.burnZones.push({ x: g.tx, y: g.ty, r: g.splash * 0.68, dps: g.damage * 0.38, life: 2.6, color: '#84cc16', nuclear: false });
+          this.burnZones.push({ x: g.tx, y: g.ty, r: g.splash * 0.64, dps: g.damage * 0.32, life: 2.4, color: '#84cc16', nuclear: false });
           for (let c = 0; c < g.clusters; c++) {
             const ang = (Math.PI * 2 * c) / g.clusters + Math.random() * 0.5;
-            const dist = 28 + Math.random() * 38;
+            const dist = 28 + Math.random() * 34;
             this.grenades.push({
               owner: g.owner, x0: g.tx, y0: g.ty,
               tx: Math.max(20, Math.min(WORLD_W - 20, g.tx + Math.cos(ang) * dist)),
               ty: Math.max(20, Math.min(WORLD_H - 20, g.ty + Math.sin(ang) * dist)),
               t: 0, dur: 0.28, arcH: 26,
-              damage: Math.round(g.damage * 0.44), splash: 40, clusters: 0, isCluster: true,
+              damage: Math.round(g.damage * 0.42), splash: 38, clusters: 0, isCluster: true,
             });
           }
         }
@@ -1317,6 +1361,7 @@ class NeonBastionOverdrive {
       split: def.split || 0,
       dash: !!def.dash,
       dashPhase: Math.random() * 6.28,
+      dashSuppress: 0,
       escortSpawned: false,
       color: def.color,
       scale,
@@ -1326,6 +1371,27 @@ class NeonBastionOverdrive {
       vulnMult: 1,
       hitFlash: 0,
     });
+  }
+
+  _cryoNovaAt(x, y, splash, damage, slow, slowDur, vuln, shieldMult, owner) {
+    this._emitShockwave(x, y, '#22d3ee', splash, 2.8);
+    this._emitShockwave(x, y, '#bae6fd', splash * 0.62, 1.8);
+    this._emitBurst(x, y, '#67e8f9', 12, 145);
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (Math.hypot(e.x - x, e.y - y) <= splash + e.radius) {
+        e.slowTimer = Math.max(e.slowTimer, slowDur);
+        e.slowAmt = Math.max(e.slowAmt, slow);
+        e.vulnTimer = Math.max(e.vulnTimer, slowDur);
+        e.vulnMult = Math.max(e.vulnMult || 1, vuln);
+        if (e.dash) e.dashSuppress = Math.max(e.dashSuppress, 2.2);
+        if (e.shield > 0) {
+          e.shield = Math.max(0, e.shield - damage * shieldMult);
+          e.shieldRegenDelay = 3.5;
+        }
+        this._damageEnemy(e, damage, true, owner, false);
+      }
+    }
   }
 
   _explodeAt(x, y, damage, splash, color, owner, heavy) {
@@ -1671,10 +1737,14 @@ class NeonBastionOverdrive {
       if (t.type === 'pulse') {
         ctx.fillRect(3 - t.recoil * 3, -5.5, 15, 3.5);
         ctx.fillRect(3 - t.recoil * 3, 2, 15, 3.5);
-      } else if (t.type === 'laser') {
-        ctx.fillRect(2, -2.5, 17, 5);
+      } else if (t.type === 'plasma') {
+        const kick = t.recoil * 4.5;
+        ctx.fillRect(2 - kick, -6.5, 18, 3.2);
+        ctx.fillRect(2 - kick, 3.3, 18, 3.2);
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(5 - kick, -1.6, 14, 3.2);
         ctx.fillStyle = '#ffffff';
-        ctx.beginPath(); ctx.arc(0, 0, 5.5, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(-1 - kick * 0.4, 0, 4.8, 0, Math.PI * 2); ctx.fill();
       } else if (t.type === 'rocket') {
         ctx.fillRect(-7, -7, 14, 14);
         ctx.fillStyle = '#fde047';
@@ -1687,8 +1757,17 @@ class NeonBastionOverdrive {
         ctx.lineWidth = 1.6;
         ctx.strokeRect(-8, -8, 16, 16);
       } else {
+        ctx.strokeStyle = '#bae6fd';
+        ctx.lineWidth = 2.1;
+        for (let k = 0; k < 3; k++) {
+          const a = (Math.PI * k) / 3 + this.time * 1.4;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * -9, Math.sin(a) * -9);
+          ctx.lineTo(Math.cos(a) * 9, Math.sin(a) * 9);
+          ctx.stroke();
+        }
         ctx.fillStyle = '#e0f2fe';
-        ctx.beginPath(); ctx.arc(0, 0, 7 + Math.sin(this.time * 8) * 1.2, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(0, 0, 5 + Math.sin(this.time * 7) * 0.9, 0, Math.PI * 2); ctx.fill();
       }
       ctx.restore();
 
@@ -1755,6 +1834,15 @@ class NeonBastionOverdrive {
         ctx.arc(e.x, e.y, e.radius + 3, 0, Math.PI * 2);
         ctx.stroke();
       }
+      if (e.slowTimer > 0) {
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.9)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.radius + 5.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
 
       const bw = e.radius * 2.4;
       ctx.fillStyle = 'rgba(2, 6, 15, 0.85)';
@@ -1776,25 +1864,28 @@ class NeonBastionOverdrive {
       ctx.fill();
     }
 
-    // Beams
+    // Beams (Piercing Plasma Rail-Streaks & Drone Lasers)
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (const b of this.beams) {
+      const frac = b.maxLife ? Math.max(0, Math.min(1, b.life / b.maxLife)) : 1;
+      ctx.globalAlpha = frac;
       ctx.shadowColor = b.color;
-      ctx.shadowBlur = 14;
+      ctx.shadowBlur = b.plasmaRail ? 18 : 12;
       ctx.strokeStyle = b.color;
-      ctx.lineWidth = b.width;
+      ctx.lineWidth = b.width * (b.plasmaRail ? (0.45 + 0.55 * frac) : 1);
+      ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(b.x1, b.y1);
       ctx.lineTo(b.x2, b.y2);
       ctx.stroke();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = Math.max(1, b.width * 0.36);
+      ctx.strokeStyle = b.plasmaRail ? '#fef08a' : '#ffffff';
+      ctx.lineWidth = Math.max(1.2, b.width * 0.38 * frac);
       ctx.stroke();
     }
     ctx.restore();
 
-    // Projectiles & Rockets
+    // Projectiles, Cryo Bolts & Rockets
     for (const p of this.projectiles) {
       ctx.save();
       ctx.translate(p.x, p.y);
@@ -1806,6 +1897,14 @@ class NeonBastionOverdrive {
         ctx.fillRect(-5.5, -2.2, 11, 4.4);
         ctx.fillStyle = '#facc15';
         ctx.beginPath(); ctx.arc(-6.5, 0, 2.8, 0, Math.PI * 2); ctx.fill();
+      } else if (p.kind === 'cryo') {
+        ctx.fillStyle = '#67e8f9';
+        ctx.beginPath();
+        ctx.moveTo(6.5, 0); ctx.lineTo(0, -3.5); ctx.lineTo(-5.5, 0); ctx.lineTo(0, 3.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(1, 0, 1.8, 0, Math.PI * 2); ctx.fill();
       } else {
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(-4, -1.6, 8, 3.2);

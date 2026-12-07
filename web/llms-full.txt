@@ -33,7 +33,7 @@ Traceflow Arcade is an independent collection of 13 instant-play neon browser ga
 ### 2. Neon Bastion (`/games/neon-bastion/`)
 - **Genre:** Phone-optimized Overdrive tactical tower defense.
 - **Controls:** Tap build tiles to deploy 6 weapons; tap placed towers to upgrade (Lv.1–4), change targeting priority (`First / Strong / Close`), or sell; tap `☢ NUKE` then tap the battlefield for a localized ground-zero Neon Nuke.
-- **Highlights:** Fresh procedural portrait map generated on every match (Serpent Switchback, Twin Flanks, or Core Coil) with `↻` map reroll before Wave 1; all 6 Overdrive weapons (Pulse Flak, Helios Laser, Valkyrie Rockets, Cluster Mortar, Drone Hangar, Cryo-EMP Coil); 7 enemy classes including Shields, Phase Darts, Hydra Splitters, and Dreadnought bosses; Killstreak Announcer; 20 waves + Endless mode.
+- **Highlights:** Fresh procedural portrait map generated on every match (Serpent Switchback, Twin Flanks, or Core Coil) with `↻` map reroll before Wave 1; all 6 balanced Overdrive weapons (Pulse Flak, Piercing Plasma Cannon, Valkyrie Rockets, Cluster Mortar, Drone Hangar, Cryo Slow Spire); 7 enemy classes including Shields, Phase Darts, Hydra Splitters, and Dreadnought bosses; Killstreak Announcer; 20 waves + Endless mode.
 
 ### 3. Pulse Snake (`/games/pulse-snake/`)
 - **Genre:** Modern 60 FPS neon snake arcade.

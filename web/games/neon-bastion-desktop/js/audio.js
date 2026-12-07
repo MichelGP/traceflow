@@ -52,7 +52,7 @@ export class OverdriveAudio {
   }
 
   playShot(kind) {
-    if (!this._can(0.18)) return;
+    if (!this._can(kind === 'plasma' ? 0.25 : 0.18)) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
@@ -62,6 +62,24 @@ export class OverdriveAudio {
       osc.frequency.exponentialRampToValueAtTime(220, now + 0.06);
       g.gain.setValueAtTime(0.11, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    } else if (kind === 'plasma') {
+      // Heavy piercing railgun discharge + bass punch!
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(1020, now);
+      osc.frequency.exponentialRampToValueAtTime(92, now + 0.21);
+      g.gain.setValueAtTime(0.2, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
+      const sub = this.ctx.createOscillator();
+      const sg = this.ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(170, now);
+      sub.frequency.exponentialRampToValueAtTime(40, now + 0.2);
+      sg.gain.setValueAtTime(0.26, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+      sub.connect(sg);
+      sg.connect(this.bus);
+      sub.start(now);
+      sub.stop(now + 0.22);
     } else if (kind === 'rocket') {
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(280, now);
@@ -74,12 +92,12 @@ export class OverdriveAudio {
       osc.frequency.exponentialRampToValueAtTime(85, now + 0.14);
       g.gain.setValueAtTime(0.16, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-    } else if (kind === 'emp') {
+    } else if (kind === 'cryo' || kind === 'emp') {
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(880, now);
-      osc.frequency.exponentialRampToValueAtTime(160, now + 0.16);
-      g.gain.setValueAtTime(0.15, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+      osc.frequency.setValueAtTime(1420, now);
+      osc.frequency.exponentialRampToValueAtTime(460, now + 0.15);
+      g.gain.setValueAtTime(0.13, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
     } else {
       // Drone laser pew
       osc.type = 'triangle';
@@ -91,7 +109,7 @@ export class OverdriveAudio {
     osc.connect(g);
     g.connect(this.bus);
     osc.start(now);
-    osc.stop(now + 0.18);
+    osc.stop(now + (kind === 'plasma' ? 0.24 : 0.18));
   }
 
   playExplosion(size = 'med') {

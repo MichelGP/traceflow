@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Traceflow" />
   <title>Neon Bastion — Phone Overdrive Tower Defense | Traceflow Arcade</title>
-  <meta name="description" content="Play Neon Bastion free on phone or desktop: procedural fresh maps every match, 6 Overdrive weapons (Flak, Helios Laser, Homing Rockets, Cluster Mortar, Drones, Cryo-EMP), Killstreaks, and Neon Nuke." />
+  <meta name="description" content="Play Neon Bastion free on phone or desktop: procedural fresh maps every match, 6 balanced Overdrive weapons (Pulse Flak, Piercing Plasma Cannon, Homing Rockets, Cluster Mortar, Drones, Cryo Slow Spire), Killstreaks, and Neon Nuke." />
   <link rel="canonical" href="https://traceflow.nl/games/neon-bastion/" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico" />
@@ -17,16 +17,16 @@
   <meta property="og:site_name" content="Traceflow Arcade" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Neon Bastion — Phone Overdrive Tower Defense | Traceflow Arcade" />
-  <meta property="og:description" content="Play Neon Bastion free on phone or desktop: procedural fresh maps every match, 6 Overdrive weapons (Flak, Helios Laser, Homing Rockets, Cluster Mortar, Drones, Cryo-EMP), Killstreaks, and Neon Nuke." />
+  <meta property="og:description" content="Play Neon Bastion free on phone or desktop: procedural fresh maps every match, 6 balanced Overdrive weapons (Pulse Flak, Piercing Plasma Cannon, Homing Rockets, Cluster Mortar, Drones, Cryo Slow Spire), Killstreaks, and Neon Nuke." />
   <meta property="og:url" content="https://traceflow.nl/games/neon-bastion/" />
   <meta property="og:image" content="https://traceflow.nl/og-card.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Neon Bastion — Phone Overdrive Tower Defense | Traceflow Arcade" />
-  <meta name="twitter:description" content="Play Neon Bastion free on phone or desktop: procedural fresh maps every match, 6 Overdrive weapons (Flak, Helios Laser, Homing Rockets, Cluster Mortar, Drones, Cryo-EMP), Killstreaks, and Neon Nuke." />
+  <meta name="twitter:description" content="Play Neon Bastion free on phone or desktop: procedural fresh maps every match, 6 balanced Overdrive weapons (Pulse Flak, Piercing Plasma Cannon, Homing Rockets, Cluster Mortar, Drones, Cryo Slow Spire), Killstreaks, and Neon Nuke." />
   <meta name="twitter:image" content="https://traceflow.nl/og-card.png" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Neon Bastion","url":"https://traceflow.nl/games/neon-bastion/","description":"Play Neon Bastion free on phone or desktop: procedural fresh maps every match, 6 Overdrive weapons (Flak, Helios Laser, Homing Rockets, Cluster Mortar, Drones, Cryo-EMP), Killstreaks, and Neon Nuke.","image":"https://traceflow.nl/og-card.png","genre":"Tower Defense","playMode":["SinglePlayer"],"applicationCategory":"Game","operatingSystem":"Any (iOS Safari, Android Chrome, Desktop Web Browser)","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@type":"Organization","name":"Traceflow Arcade","url":"https://traceflow.nl/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Neon Bastion","url":"https://traceflow.nl/games/neon-bastion/","description":"Play Neon Bastion free on phone or desktop: procedural fresh maps every match, 6 balanced Overdrive weapons (Pulse Flak, Piercing Plasma Cannon, Homing Rockets, Cluster Mortar, Drones, Cryo Slow Spire), Killstreaks, and Neon Nuke.","image":"https://traceflow.nl/og-card.png","genre":"Tower Defense","playMode":["SinglePlayer"],"applicationCategory":"Game","operatingSystem":"Any (iOS Safari, Android Chrome, Desktop Web Browser)","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@type":"Organization","name":"Traceflow Arcade","url":"https://traceflow.nl/"}}</script>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -41,7 +41,7 @@
         </div>
         <div class="hud-stat">
           <span class="stat-lbl">ENERGY</span>
-          <strong id="hud-gold" class="gold">160⚡</strong>
+          <strong id="hud-gold" class="gold">155⚡</strong>
         </div>
         <div class="hud-stat">
           <span class="stat-lbl">CORE</span>
@@ -107,7 +107,7 @@
         <div class="overlay-card">
           <div id="ov-kicker" class="ov-kicker">TRACEFLOW ARCADE · SLOT 02</div>
           <h1 id="ov-title">NEON BASTION</h1>
-          <p id="ov-desc">Fresh procedural map every match! Deploy all 6 Overdrive weapons — Flak, Helios Laser, Homing Rockets, Cluster Mortar, Gunship Drones &amp; Cryo-EMP — and chain Killstreaks for the <strong>☢ Neon Nuke</strong>.</p>
+          <p id="ov-desc">Fresh procedural map every match! Combine Cryo Slow Spires + Piercing Plasma Cannons, Pulse Flak, Homing Rockets, Cluster Mortars &amp; Gunship Drones — chain Killstreaks for the <strong>☢ Neon Nuke</strong>.</p>
 
           <div id="ov-stats" class="ov-stats hidden">
             <div><span>SCORE</span><strong id="stat-score">0</strong></div>
@@ -139,9 +139,9 @@
         <span class="b-top"><span class="b-dot" style="background:#38bdf8"></span><span class="b-name">Pulse</span></span>
         <span class="b-cost">45⚡</span>
       </button>
-      <button class="build-card" data-tower="laser" type="button">
-        <span class="b-top"><span class="b-dot" style="background:#f43f5e"></span><span class="b-name">Laser</span></span>
-        <span class="b-cost">90⚡</span>
+      <button class="build-card" data-tower="plasma" type="button">
+        <span class="b-top"><span class="b-dot" style="background:#f43f5e"></span><span class="b-name">Plasma</span></span>
+        <span class="b-cost">95⚡</span>
       </button>
       <button class="build-card" data-tower="rocket" type="button">
         <span class="b-top"><span class="b-dot" style="background:#fb923c"></span><span class="b-name">Rocket</span></span>
@@ -153,11 +153,11 @@
       </button>
       <button class="build-card" data-tower="drone" type="button">
         <span class="b-top"><span class="b-dot" style="background:#c084fc"></span><span class="b-name">Drone</span></span>
-        <span class="b-cost">135⚡</span>
+        <span class="b-cost">125⚡</span>
       </button>
-      <button class="build-card" data-tower="emp" type="button">
-        <span class="b-top"><span class="b-dot" style="background:#22d3ee"></span><span class="b-name">EMP</span></span>
-        <span class="b-cost">80⚡</span>
+      <button class="build-card" data-tower="cryo" type="button">
+        <span class="b-top"><span class="b-dot" style="background:#22d3ee"></span><span class="b-name">Cryo</span></span>
+        <span class="b-cost">70⚡</span>
       </button>
     </footer>
   </div>

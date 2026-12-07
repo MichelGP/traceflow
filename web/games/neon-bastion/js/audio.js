@@ -51,7 +51,7 @@ export class BastionAudio {
   }
 
   playShot(kind) {
-    if (!this._can(0.16)) return;
+    if (!this._can(kind === 'plasma' ? 0.24 : 0.16)) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
@@ -61,6 +61,24 @@ export class BastionAudio {
       osc.frequency.exponentialRampToValueAtTime(220, now + 0.06);
       g.gain.setValueAtTime(0.1, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    } else if (kind === 'plasma') {
+      // Heavy piercing railgun crack + sub-thump!
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(980, now);
+      osc.frequency.exponentialRampToValueAtTime(95, now + 0.2);
+      g.gain.setValueAtTime(0.19, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      const sub = this.ctx.createOscillator();
+      const sg = this.ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(165, now);
+      sub.frequency.exponentialRampToValueAtTime(42, now + 0.18);
+      sg.gain.setValueAtTime(0.24, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      sub.connect(sg);
+      sg.connect(this.bus);
+      sub.start(now);
+      sub.stop(now + 0.21);
     } else if (kind === 'rocket') {
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(280, now);
@@ -73,12 +91,13 @@ export class BastionAudio {
       osc.frequency.exponentialRampToValueAtTime(85, now + 0.13);
       g.gain.setValueAtTime(0.14, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    } else if (kind === 'emp') {
+    } else if (kind === 'cryo' || kind === 'emp') {
+      // Crystalline frost shimmer + chill drop
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(860, now);
-      osc.frequency.exponentialRampToValueAtTime(170, now + 0.15);
-      g.gain.setValueAtTime(0.14, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.frequency.setValueAtTime(1380, now);
+      osc.frequency.exponentialRampToValueAtTime(460, now + 0.14);
+      g.gain.setValueAtTime(0.12, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
     } else {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(1280, now);
@@ -89,7 +108,7 @@ export class BastionAudio {
     osc.connect(g);
     g.connect(this.bus);
     osc.start(now);
-    osc.stop(now + 0.17);
+    osc.stop(now + (kind === 'plasma' ? 0.23 : 0.17));
   }
 
   playExplosion(size = 'med') {

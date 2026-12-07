@@ -143,7 +143,7 @@ export const DESKTOP_GAMES = [
     id: 'neon-bastion-desktop',
     title: 'Neon Bastion: Overdrive',
     tag: 'DESKTOP COMMAND · TD + NEON NUKE',
-    desc: 'Widescreen high-intensity tower defense: Pulse Flak, Helios Lasers, Homing Rockets, Cluster Grenades, Gunship Drones, Killstreak Announcer & ☢ Neon Nuke.',
+    desc: 'Widescreen high-intensity tower defense: Pulse Flak, Piercing Plasma Cannon, Homing Rockets, Cluster Mortar, Gunship Drones, Cryo Slow Spire, Killstreaks & ☢ Neon Nuke.',
     href: '/games/neon-bastion-desktop/',
     accent: '#f97316',
     preview: 'overdrive',

@@ -112,7 +112,7 @@ export function generatePortraitMap() {
 
 export const PATH_CELLS = generatePortraitMap().lanes[0];
 
-// Full 6-Weapon Overdrive Arsenal (phone-tuned ranges for 11x15 portrait grid)
+// Full 6-Weapon Overdrive Arsenal (simulation-balanced for 11x15 portrait grid)
 export const TOWER_DEFS = {
   pulse: {
     id: 'pulse',
@@ -122,21 +122,24 @@ export const TOWER_DEFS = {
     cost: 45,
     upgradeBase: 55,
     damage: 16,
-    range: 138,
+    range: 142,
     fireRate: 0.30,
     splash: 0, // Flak burst at Lv.3+
   },
-  laser: {
-    id: 'laser',
-    name: 'Helios Laser',
-    short: 'Laser',
+  plasma: {
+    id: 'plasma',
+    name: 'Plasma Cannon',
+    short: 'Plasma',
     color: '#f43f5e',
-    cost: 90,
-    upgradeBase: 100,
-    damage: 38, // Ramping DPS up to 2.5x while locked!
-    range: 162,
-    fireRate: 0.05,
+    cost: 95,
+    upgradeBase: 105,
+    damage: 80, // Slower heavy rail-shot piercing straight through 5-8 critters!
+    range: 196,
+    fireRate: 1.42,
     splash: 0,
+    pierce: 5,
+    pierceDecay: 0.85,
+    beamWidth: 16,
   },
   rocket: {
     id: 'rocket',
@@ -145,10 +148,10 @@ export const TOWER_DEFS = {
     color: '#fb923c',
     cost: 115,
     upgradeBase: 120,
-    damage: 46,
+    damage: 42,
     range: 215,
-    fireRate: 1.62,
-    splash: 68,
+    fireRate: 1.65,
+    splash: 64,
     salvo: 2,
   },
   grenade: {
@@ -158,10 +161,10 @@ export const TOWER_DEFS = {
     color: '#a3e635',
     cost: 100,
     upgradeBase: 105,
-    damage: 38,
+    damage: 31,
     range: 174,
-    fireRate: 1.5,
-    splash: 58,
+    fireRate: 1.62,
+    splash: 54,
     clusters: 3,
   },
   drone: {
@@ -169,37 +172,39 @@ export const TOWER_DEFS = {
     name: 'Drone Hangar',
     short: 'Drone',
     color: '#c084fc',
-    cost: 135,
-    upgradeBase: 130,
-    damage: 17,
-    range: 225,
-    fireRate: 0.36,
+    cost: 125,
+    upgradeBase: 120,
+    damage: 26,
+    range: 235,
+    fireRate: 0.30,
     drones: 2,
   },
-  emp: {
-    id: 'emp',
-    name: 'Cryo-EMP Coil',
-    short: 'EMP',
+  cryo: {
+    id: 'cryo',
+    name: 'Cryo Spire',
+    short: 'Cryo',
     color: '#22d3ee',
-    cost: 80,
-    upgradeBase: 85,
+    cost: 70,
+    upgradeBase: 78,
     damage: 14,
-    range: 132,
-    fireRate: 1.2,
-    splash: 132,
-    slow: 0.44,
-    vuln: 1.24,
+    range: 168,
+    fireRate: 0.92,
+    splash: 66,
+    slow: 0.48,
+    slowDur: 3.2,
+    vuln: 1.22,
+    shieldMult: 3.4,
   },
 };
 
 export const ENEMY_DEFS = {
-  swarmer:    { name: 'Swarmer',     color: '#38bdf8', hp: 44,   shield: 0,   speed: 105, reward: 5,  radius: 8,    armor: 0,    regen: 0,  coreDmg: 1, split: 0 },
-  striker:    { name: 'Striker',     color: '#60a5fa', hp: 86,   shield: 0,   speed: 82,  reward: 8,  radius: 10,   armor: 0.14, regen: 0,  coreDmg: 1, split: 0 },
-  sprinter:   { name: 'Phase Dart',  color: '#f472b6', hp: 66,   shield: 0,   speed: 136, reward: 9,  radius: 9,    armor: 0,    regen: 0,  coreDmg: 1, split: 0, dash: true },
-  shielder:   { name: 'Aegis Core',  color: '#22d3ee', hp: 118,  shield: 140, speed: 70,  reward: 13, radius: 12,   armor: 0.18, regen: 8,  coreDmg: 2, split: 0 },
-  splitter:   { name: 'Hydra Pod',   color: '#a3e635', hp: 164,  shield: 0,   speed: 66,  reward: 14, radius: 13,   armor: 0.14, regen: 0,  coreDmg: 2, split: 3 },
-  juggernaut: { name: 'Juggernaut',  color: '#fb923c', hp: 350,  shield: 80,  speed: 52,  reward: 20, radius: 15,   armor: 0.44, regen: 0,  coreDmg: 3, split: 0 },
-  boss:       { name: 'Dreadnought', color: '#f43f5e', hp: 2050, shield: 680, speed: 42,  reward: 90, radius: 20,   armor: 0.40, regen: 22, coreDmg: 6, split: 0 },
+  swarmer:    { name: 'Swarmer',     color: '#38bdf8', hp: 46,   shield: 0,   speed: 104, reward: 4,  radius: 8,    armor: 0,    regen: 0,  coreDmg: 1, split: 0 },
+  striker:    { name: 'Striker',     color: '#60a5fa', hp: 90,   shield: 0,   speed: 82,  reward: 6,  radius: 10,   armor: 0.14, regen: 0,  coreDmg: 1, split: 0 },
+  sprinter:   { name: 'Phase Dart',  color: '#f472b6', hp: 64,   shield: 0,   speed: 126, reward: 7,  radius: 9,    armor: 0,    regen: 0,  coreDmg: 1, split: 0, dash: true },
+  shielder:   { name: 'Aegis Core',  color: '#22d3ee', hp: 125,  shield: 150, speed: 70,  reward: 10, radius: 12,   armor: 0.18, regen: 8,  coreDmg: 2, split: 0 },
+  splitter:   { name: 'Hydra Pod',   color: '#a3e635', hp: 170,  shield: 0,   speed: 66,  reward: 11, radius: 13,   armor: 0.14, regen: 0,  coreDmg: 2, split: 3 },
+  juggernaut: { name: 'Juggernaut',  color: '#fb923c', hp: 375,  shield: 90,  speed: 52,  reward: 16, radius: 15,   armor: 0.45, regen: 0,  coreDmg: 3, split: 0 },
+  boss:       { name: 'Dreadnought', color: '#f43f5e', hp: 2200, shield: 700, speed: 42,  reward: 72, radius: 20,   armor: 0.42, regen: 22, coreDmg: 6, split: 0 },
 };
 
 export const STREAK_TIERS = [
@@ -218,9 +223,10 @@ export function waveClearBonus(waveNum) {
 }
 
 export function buildWaveQueue(waveNum, laneCount = 1) {
-  const scale = Math.pow(1.18, waveNum - 1)
-    * (waveNum >= 10 ? 1.14 : 1)
-    * (waveNum >= 15 ? 1.2 : 1);
+  const scale = Math.pow(1.19, waveNum - 1)
+    * (waveNum >= 10 ? 1.12 : 1)
+    * (waveNum >= 15 ? 1.14 : 1)
+    * (waveNum >= 20 ? 1.06 : 1);
 
   const q = [];
   let alt = waveNum % Math.max(1, laneCount);
