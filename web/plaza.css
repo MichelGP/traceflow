@@ -673,6 +673,15 @@ input {
 }
 .sb-player-badge { color: var(--cyan); font-weight: 700; }
 
+@media (pointer: coarse), (max-width: 768px) {
+  .mode-switch {
+    display: none !important;
+  }
+  .brand-row {
+    justify-content: center;
+  }
+}
+
 @media (max-width: 640px) {
   .desktop-grid { grid-template-columns: 1fr; max-width: 420px; }
   .brand-row { justify-content: center; }

@@ -74,19 +74,19 @@ export const TOWER_DEFS = {
 };
 
 export const ENEMY_DEFS = {
-  drone: { name: 'Drone', color: '#38bdf8', hp: 42, speed: 66, reward: 9, radius: 13, armor: 0, regen: 0, coreDmg: 1 },
-  dasher: { name: 'Dasher', color: '#f472b6', hp: 28, speed: 112, reward: 10, radius: 11, armor: 0, regen: 0, coreDmg: 1 },
-  tank: { name: 'Tank', color: '#fb923c', hp: 125, speed: 44, reward: 18, radius: 17, armor: 0.35, regen: 0, coreDmg: 2 },
-  shielder: { name: 'Shielder', color: '#c084fc', hp: 82, speed: 58, reward: 15, radius: 15, armor: 0.15, regen: 5, coreDmg: 2 },
-  boss: { name: 'Sector Boss', color: '#fb7185', hp: 520, speed: 36, reward: 75, radius: 22, armor: 0.3, regen: 8, coreDmg: 5 },
+  drone:    { name: 'Drone',       color: '#38bdf8', hp: 50,  speed: 75,  reward: 7,  radius: 13, armor: 0,    regen: 0,  coreDmg: 1 },
+  dasher:   { name: 'Dasher',      color: '#f472b6', hp: 35,  speed: 126, reward: 8,  radius: 11, armor: 0,    regen: 0,  coreDmg: 1 },
+  tank:     { name: 'Tank',        color: '#fb923c', hp: 158, speed: 50,  reward: 14, radius: 17, armor: 0.42, regen: 0,  coreDmg: 2 },
+  shielder: { name: 'Shielder',    color: '#c084fc', hp: 105, speed: 66,  reward: 12, radius: 15, armor: 0.22, regen: 8,  coreDmg: 2 },
+  boss:     { name: 'Sector Boss', color: '#fb7185', hp: 690, speed: 42,  reward: 55, radius: 22, armor: 0.38, regen: 14, coreDmg: 5 },
 };
 
 export function waveClearBonus(waveNum) {
-  return 16 + waveNum * 3;
+  return 12 + waveNum * 2;
 }
 
 export function buildWaveQueue(waveNum) {
-  const scale = 1 + (waveNum - 1) * 0.22 + Math.max(0, waveNum - 10) * 0.18 + Math.max(0, waveNum - 15) * 0.22;
+  const scale = Math.pow(1.18, waveNum - 1) + (waveNum > 10 ? (waveNum - 10) * 0.26 : 0);
   const list = [];
 
   const pushGroup = (kind, count, spacing) => {

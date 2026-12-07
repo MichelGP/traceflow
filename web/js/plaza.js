@@ -26,23 +26,37 @@ const sbBodyEl = document.getElementById('sb-body');
 const sbStatusEl = document.getElementById('sb-status');
 const sbPlayerBadgeEl = document.getElementById('sb-player-badge');
 
-summaryEl.textContent = `${GAMES.length} / ${TOTAL_SLOTS} MOBILE SLOTS · ${DESKTOP_GAMES.length} DESKTOP EDITIONS`;
-
-// --- Mobile / Desktop View Switcher ---
+// --- Mobile / Desktop View Switcher (hidden & locked to mobile on phones) ---
 const VIEW_KEY = 'traceflow-arcade:view:v1';
-let currentView = 'mobile';
-try {
-  const savedView = localStorage.getItem(VIEW_KEY);
-  if (savedView === 'mobile' || savedView === 'desktop') {
-    currentView = savedView;
-  } else if (window.innerWidth >= 960 && window.matchMedia && window.matchMedia('(pointer: fine)').matches) {
-    currentView = 'desktop';
-  }
-} catch { /* ignore */ }
+function isPhoneDevice() {
+  try {
+    if (window.innerWidth <= 768) return true;
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true;
+  } catch { /* ignore */ }
+  return false;
+}
+
+const phoneMode = isPhoneDevice();
+summaryEl.textContent = phoneMode
+  ? `${GAMES.length} / ${TOTAL_SLOTS} SLOTS LIVE · TAP A PAD TO PLAY`
+  : `${GAMES.length} / ${TOTAL_SLOTS} MOBILE SLOTS · ${DESKTOP_GAMES.length} DESKTOP EDITIONS`;
+
+let currentView = phoneMode ? 'mobile' : 'desktop';
+if (!phoneMode) {
+  try {
+    const savedView = localStorage.getItem(VIEW_KEY);
+    if (savedView === 'mobile' || savedView === 'desktop') {
+      currentView = savedView;
+    }
+  } catch { /* ignore */ }
+}
 
 function applyView(mode) {
-  currentView = mode === 'desktop' ? 'desktop' : 'mobile';
-  try { localStorage.setItem(VIEW_KEY, currentView); } catch { /* ignore */ }
+  const lockedMobile = isPhoneDevice();
+  currentView = lockedMobile ? 'mobile' : (mode === 'desktop' ? 'desktop' : 'mobile');
+  if (!lockedMobile) {
+    try { localStorage.setItem(VIEW_KEY, currentView); } catch { /* ignore */ }
+  }
   const isDesk = currentView === 'desktop';
   gridEl.classList.toggle('hidden', isDesk);
   desktopGridEl.classList.toggle('hidden', !isDesk);
@@ -51,9 +65,11 @@ function applyView(mode) {
   btnViewMobile.setAttribute('aria-selected', String(!isDesk));
   btnViewDesktop.setAttribute('aria-selected', String(isDesk));
   if (footerHintEl) {
-    footerHintEl.textContent = isDesk
-      ? 'widescreen desktop studio & tactical command · switch to 📱 Arcade for phone games'
-      : 'phone-first 4×4 arcade · switch to 🖥️ Desktop for Orbital Synth & Overdrive TD';
+    footerHintEl.textContent = lockedMobile
+      ? '100% browser · touch arcade'
+      : (isDesk
+        ? 'widescreen desktop studio & tactical command · switch to 📱 Arcade for phone games'
+        : 'phone-first 4×4 arcade · switch to 🖥️ Desktop for Orbital Synth & Overdrive TD');
   }
 }
 

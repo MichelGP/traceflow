@@ -33,8 +33,8 @@ class NeonBastionGame {
     this.autoWaveTimer = 0;
     this.autoStreak = 0;
     this.waveActive = false;
-    this.gold = 120;
-    this.lives = 20;
+    this.gold = 110;
+    this.lives = 15;
     this.wave = 0;
     this.score = 0;
     this.kills = 0;
@@ -48,6 +48,8 @@ class NeonBastionGame {
     this.projectiles = [];
     this.beams = [];
     this.particles = [];
+    this.fireballs = [];
+    this.shards = [];
     this.ripples = [];
     this.popups = [];
     this.spawnQueue = [];
@@ -150,7 +152,7 @@ class NeonBastionGame {
         this.autoWaveTimer = 0;
         this._showToast('Auto-Wave OFF');
       } else {
-        this._showToast('Auto-Wave ON (+8⚡ & +10% score streak!)');
+        this._showToast('Auto-Wave ON (+6⚡ & +10% score streak!)');
         if (this.state === 'playing' && !this.waveActive && this.spawnQueue.length === 0 && this.enemies.length === 0) {
           this.autoWaveTimer = this.wave === 0 ? 2.5 : 3.5;
         }
@@ -262,8 +264,8 @@ class NeonBastionGame {
     this.autoWaveTimer = 0;
     this.autoStreak = 0;
     this.waveActive = false;
-    this.gold = 125;
-    this.lives = 20;
+    this.gold = 110;
+    this.lives = 15;
     this.wave = 0;
     this.score = 0;
     this.kills = 0;
@@ -275,6 +277,8 @@ class NeonBastionGame {
     this.projectiles = [];
     this.beams = [];
     this.particles = [];
+    this.fireballs = [];
+    this.shards = [];
     this.ripples = [];
     this.popups = [];
     this.spawnQueue = [];
@@ -305,8 +309,8 @@ class NeonBastionGame {
     if (fromAuto) {
       this.autoStreak++;
       if (this.wave > 0) {
-        this.gold += 8;
-        this._showToast(`AUTO Wave ${this.wave + 1} (+8⚡ momentum)`);
+        this.gold += 6;
+        this._showToast(`AUTO Wave ${this.wave + 1} (+6⚡ momentum)`);
       }
     }
 
@@ -321,7 +325,7 @@ class NeonBastionGame {
 
   _upgradeCost(t) {
     const def = TOWER_DEFS[t.type];
-    return Math.round(def.upgradeBase * Math.pow(1.65, t.level - 1));
+    return Math.round(def.upgradeBase * Math.pow(1.72, t.level - 1));
   }
 
   _upgradeSelected() {
@@ -335,9 +339,9 @@ class NeonBastionGame {
     this.gold -= cost;
     t.spent += cost;
     t.level++;
-    t.damage = Math.round(t.damage * 1.55);
-    t.range = Math.round(t.range * 1.12);
-    t.fireRate = Math.max(0.18, t.fireRate * 0.88);
+    t.damage = Math.round(t.damage * 1.44);
+    t.range = Math.round(t.range * 1.1);
+    t.fireRate = Math.max(0.2, t.fireRate * 0.90);
     if (t.splash > 0) t.splash = Math.round(t.splash * 1.15);
     if (t.slow > 0) t.slow = Math.min(0.68, t.slow + 0.08);
     this.audio.playPlace(true);
@@ -573,6 +577,22 @@ class NeonBastionGame {
       pt.life -= pt.decay * dt;
       if (pt.life <= 0) this.particles.splice(i, 1);
     }
+    for (let i = this.fireballs.length - 1; i >= 0; i--) {
+      const fb = this.fireballs[i];
+      fb.life -= fb.decay * dt;
+      fb.r += (fb.maxR - fb.r) * Math.min(1, dt * 13);
+      if (fb.life <= 0) this.fireballs.splice(i, 1);
+    }
+    for (let i = this.shards.length - 1; i >= 0; i--) {
+      const sh = this.shards[i];
+      sh.x += sh.vx * dt;
+      sh.y += sh.vy * dt;
+      sh.vx *= 0.92;
+      sh.vy *= 0.92;
+      sh.rot += sh.vrot * dt;
+      sh.life -= sh.decay * dt;
+      if (sh.life <= 0) this.shards.splice(i, 1);
+    }
     for (let i = this.ripples.length - 1; i >= 0; i--) {
       const r = this.ripples[i];
       r.life -= dt * 2.5;
@@ -647,6 +667,16 @@ class NeonBastionGame {
       const scoreMult = this.autoWave ? 1.1 : 1;
       this.score += Math.round((e.reward * 15 + this.wave * 10) * scoreMult);
       this.audio.playPop(e.kind === 'boss');
+      const big = e.kind === 'boss' || e.kind === 'tank';
+      this.fireballs.push({ x: e.x, y: e.y, r: 6, maxR: e.kind === 'boss' ? 56 : (big ? 34 : 24), color: e.color, life: 1, decay: e.kind === 'boss' ? 2.6 : 4.2 });
+      this._emitRipple(e.x, e.y, e.color, e.kind === 'boss' ? 76 : (big ? 42 : 28));
+      const shardCount = e.kind === 'boss' ? 14 : (big ? 8 : 5);
+      for (let s = 0; s < shardCount; s++) {
+        const a = Math.random() * Math.PI * 2;
+        const sp = (big ? 165 : 120) * (0.45 + Math.random() * 0.8);
+        this.shards.push({ x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, rot: Math.random() * 6.28, vrot: (Math.random() - 0.5) * 14, size: big ? 6 : 4.5, color: e.color, life: 1, decay: 1.8 });
+      }
+      if (this.shards.length > 160) this.shards.splice(0, this.shards.length - 160);
       this._emitBurst(e.x, e.y, e.color, e.kind === 'boss' ? 24 : 11, e.kind === 'boss' ? 200 : 145);
       this._addPopup(e.x, e.y, `+${e.reward}⚡`, '#facc15');
       this._updateHud();
@@ -902,7 +932,23 @@ class NeonBastionGame {
       ctx.restore();
     }
 
-    // Ripples & particles & popups
+    // Localized tumbling critter hull shards
+    for (const sh of this.shards) {
+      ctx.save();
+      ctx.translate(sh.x, sh.y);
+      ctx.rotate(sh.rot);
+      ctx.globalAlpha = Math.max(0, sh.life);
+      ctx.fillStyle = sh.life > 0.7 ? '#ffffff' : sh.color;
+      ctx.beginPath();
+      ctx.moveTo(sh.size, 0);
+      ctx.lineTo(-sh.size * 0.7, -sh.size * 0.55);
+      ctx.lineTo(-sh.size * 0.4, sh.size * 0.65);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Ripples, localized critter fireballs & particles
     for (const r of this.ripples) {
       ctx.strokeStyle = r.color;
       ctx.globalAlpha = Math.max(0, r.life * 0.65);
@@ -915,6 +961,19 @@ class NeonBastionGame {
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
+    for (const fb of this.fireballs) {
+      const a = Math.max(0, fb.life);
+      const g = ctx.createRadialGradient(fb.x, fb.y, 1, fb.x, fb.y, fb.r);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.3, '#fef08a');
+      g.addColorStop(0.65, fb.color);
+      g.addColorStop(1, 'transparent');
+      ctx.globalAlpha = Math.min(1, a * 1.1);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(fb.x, fb.y, fb.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
     for (const pt of this.particles) {
       ctx.fillStyle = pt.color;
       ctx.globalAlpha = Math.max(0, pt.life);
