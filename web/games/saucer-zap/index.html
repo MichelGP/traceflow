@@ -15,7 +15,7 @@
       <div class="hud-left">
         <a href="/" class="back-btn" title="Back to Traceflow Arcade" aria-label="Back to Traceflow Arcade">←</a>
         <div class="hud-stat">
-          <span class="stat-lbl">ROUND</span>
+          <span class="stat-lbl">WAVE</span>
           <strong id="hud-round">1</strong>
         </div>
         <div class="hud-stat">
@@ -25,6 +25,7 @@
       </div>
 
       <div class="hud-right">
+        <span id="hud-overdrive" class="overdrive-pill hidden">⚡ HYPER-BEAM</span>
         <span id="hud-streak" class="streak-pill hidden">×2 STREAK</span>
         <button id="btn-mute" class="hud-btn" type="button" title="Mute / Unmute">🔊</button>
       </div>
@@ -34,19 +35,19 @@
       <canvas id="zap-canvas"></canvas>
 
       <div id="round-banner" class="round-banner hidden">
-        <span id="banner-sub">ROUND 1</span>
-        <strong id="banner-main">GET READY!</strong>
+        <span id="banner-sub">WAVE 1</span>
+        <strong id="banner-main">INVASION INCOMING</strong>
       </div>
 
       <div id="overlay" class="overlay">
         <div class="overlay-card">
-          <div id="ov-kicker" class="ov-kicker">TRACEFLOW ARCADE · LASER SHOOTER</div>
+          <div id="ov-kicker" class="ov-kicker">TRACEFLOW ARCADE · PLASMA RAIL-GUNNER</div>
           <h1 id="ov-title">SAUCER ZAP</h1>
-          <p id="ov-desc">Tap or click flying saucers to blast them out of the neon sky! Hit the round quota before they warp away — watch for 2-HP Armored Cruisers &amp; Golden Warp UFOs.</p>
+          <p id="ov-desc">Nonstop alien sky assault! Tap or click saucers to unleash twin Plasma Rail-Cannons — kills refund energy, a <strong>5× streak</strong> ignites the chain-lightning <strong>Hyper-Beam</strong>, and Dreadnought Motherships invade every 3rd wave!</p>
 
           <div id="ov-stats" class="ov-stats hidden">
             <div><span>SCORE</span><strong id="stat-score">0</strong></div>
-            <div><span>ROUND</span><strong id="stat-round">1</strong></div>
+            <div><span>WAVE</span><strong id="stat-round">1</strong></div>
             <div><span>ZAPPED</span><strong id="stat-zapped">0</strong></div>
           </div>
 
@@ -60,21 +61,21 @@
             <ol id="leaderboard-list"></ol>
           </div>
 
-          <button id="btn-start" class="cta-btn" type="button">Launch Laser Hunt</button>
+          <button id="btn-start" class="cta-btn" type="button">Ignite Rail-Cannons</button>
         </div>
       </div>
     </main>
 
-    <!-- Classic Duck Hunt inspired bottom Laser Console -->
-    <footer class="console-bar" aria-label="Laser cells and saucer hit tracker">
+    <!-- Rapid Auto-Recharging Plasma Capacitor + Wave Tracker -->
+    <footer class="console-bar" aria-label="Plasma capacitor and wave tracker">
       <div class="ammo-box">
-        <span class="c-lbl">LASER</span>
+        <span class="c-lbl">PLASMA CELLS</span>
         <div id="ammo-cells" class="ammo-cells"></div>
       </div>
 
       <div class="hits-box">
         <div class="hits-top">
-          <span class="c-lbl">SAUCERS</span>
+          <span class="c-lbl">WAVE PROGRESS</span>
           <span id="quota-lbl" class="quota-lbl">NEED 6/10</span>
         </div>
         <div id="hit-pips" class="hit-pips"></div>
