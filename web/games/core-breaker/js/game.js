@@ -4,6 +4,7 @@
 
 import { ArcadeAudio } from './audio.js';
 import { SECTORS } from './levels.js';
+import { trackEvent } from '../../../js/telemetry.js';
 
 const LOGICAL = 660;
 const CX = LOGICAL / 2;
@@ -319,6 +320,8 @@ class CoreBreakerGame {
   }
 
   _startNewRun() {
+    this.runStartMs = performance.now();
+    trackEvent('core-breaker', 'start');
     this.score = 0;
     this.shields = 3;
     this.combo = 0;
@@ -865,6 +868,11 @@ class CoreBreakerGame {
 
   _endRun(victory) {
     this.state = victory ? 'victory' : 'gameover';
+    trackEvent('core-breaker', victory ? 'victory' : 'gameover', {
+      score: this.score,
+      sector: this.sectorIdx + 1,
+      durationMs: performance.now() - (this.runStartMs || performance.now()),
+    });
     this._refreshLeaderboard();
     this._showOverlay({
       kicker: victory ? 'ALL 8 SECTORS SHATTERED' : 'SHIELDS DEPLETED',

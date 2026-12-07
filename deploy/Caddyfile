@@ -50,3 +50,16 @@ traceflow.nl {
 
 	reverse_proxy traceflowd:8090
 }
+
+# Internal-only OTLP relay (not published in docker-compose ports).
+# Allows traceflowd on the internal:true network to export OTLP metrics, traces, and logs to Grafana LGTM over TLS.
+:8091 {
+	reverse_proxy https://{$OTEL_COLLECTOR_HOST:smoke.greypixel.nl}:443 {
+		header_up Host {$OTEL_COLLECTOR_HOST:smoke.greypixel.nl}
+		transport http {
+			tls
+			dial_timeout 3s
+			response_header_timeout 5s
+		}
+	}
+}

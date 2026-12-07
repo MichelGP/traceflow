@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#050811" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Dark Matter — Traceflow Arcade</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="dm-shell">
+    <header class="hud-bar">
+      <div class="hud-left">
+        <a href="/" class="back-btn" title="Back to Traceflow Arcade" aria-label="Back to Traceflow Arcade">←</a>
+        <div class="hud-stat">
+          <span class="stat-lbl">SCORE</span>
+          <strong id="hud-score">0</strong>
+        </div>
+        <div class="hud-stat">
+          <span class="stat-lbl">PHASE</span>
+          <strong id="hud-phase" class="violet">I · MICRO</strong>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div id="hud-shields" class="shields" aria-label="Stability shields"></div>
+      </div>
+
+      <div class="hud-right">
+        <button id="btn-mute" class="hud-btn" type="button" title="Mute / Unmute">🔊</button>
+      </div>
+    </header>
+
+    <main class="stage-wrap">
+      <canvas id="dm-canvas"></canvas>
+
+      <div id="overlay" class="overlay">
+        <div class="overlay-card">
+          <div id="ov-kicker" class="ov-kicker">TRACEFLOW ARCADE · SLOT 06</div>
+          <h1 id="ov-title">DARK MATTER</h1>
+          <p id="ov-desc">Bend spacetime with your thumb. Hold &amp; drag to pull Star Matter into your singularity, fuse stars into Supernovas, and blast crimson Antimatter away with Shockwaves.</p>
+
+          <div id="mode-picker" class="mode-picker">
+            <button id="pick-arcade" class="pick-btn active" type="button">Arcade Mode</button>
+            <button id="pick-zen" class="pick-btn" type="button">Zen Galaxy</button>
+          </div>
+
+          <div id="ov-stats" class="ov-stats hidden">
+            <div><span>SCORE</span><strong id="stat-score">0</strong></div>
+            <div><span>MASS</span><strong id="stat-mass">0</strong></div>
+            <div><span>PHASE</span><strong id="stat-phase">I</strong></div>
+          </div>
+
+          <form id="score-form" class="score-form hidden">
+            <input id="score-name" type="text" maxlength="14" placeholder="Your arcade tag…" autocomplete="nickname" required />
+            <button type="submit" class="cta-btn small">Save</button>
+          </form>
+
+          <div id="leaderboard-box" class="leaderboard hidden">
+            <div class="lb-head">TOP SINGULARITIES</div>
+            <ol id="leaderboard-list"></ol>
+          </div>
+
+          <div class="ov-actions">
+            <button id="btn-start" class="cta-btn" type="button">Ignite Singularity</button>
+          </div>
+          <div class="ov-hint">Hold &amp; drag = Gravity Well · Double-tap or button = Shockwave</div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Action Bar (switches cleanly between Arcade & Zen Sandbox!) -->
+    <footer id="bar-arcade" class="action-bar">
+      <button id="btn-shockwave" class="pulse-btn" type="button">
+        <span>💥 DARK ENERGY SHOCKWAVE</span>
+        <small id="cd-shock">READY</small>
+      </button>
+    </footer>
+
+    <footer id="bar-zen" class="zen-bar hidden">
+      <button class="zen-btn active" data-zen="attract" type="button">⊕ Attract</button>
+      <button class="zen-btn" data-zen="vortex" type="button">🌀 Vortex</button>
+      <button class="zen-btn" data-zen="repulse" type="button">⊖ Repulse</button>
+      <button id="btn-zen-spawn" class="zen-btn burst" type="button">✦ Burst</button>
+      <button id="btn-zen-menu" class="zen-btn" type="button">Menu</button>
+    </footer>
+  </div>
+
+  <script type="module" src="./js/game.js"></script>
+</body>
+</html>

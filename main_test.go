@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -28,7 +29,8 @@ func setupEmbeddedServer(t *testing.T) (http.Handler, *PatchStore, *ScoreStore) 
 	if err != nil {
 		t.Fatalf("NewScoreStore: %v", err)
 	}
-	return newServerWithStores(webFS, pStore, sStore), pStore, sStore
+	tel := NewTelemetryExporter(TelemetryConfig{})
+	return newServerWithStores(webFS, pStore, sStore, tel), pStore, sStore
 }
 
 func TestHealthAndEmbeddedArcadeAssets(t *testing.T) {
@@ -52,8 +54,9 @@ func TestHealthAndEmbeddedArcadeAssets(t *testing.T) {
 		// 4x4 Arcade launcher
 		{"/", "TRACEFLOW ARCADE"},
 		{"/plaza.css", ".arcade-grid"},
-		{"/js/games.js", "core-breaker"},
-		{"/js/plaza.js", "drawBreakerPreview"},
+		{"/js/games.js", "dark-matter"},
+		{"/js/plaza.js", "drawDarkMatterPreview"},
+		{"/js/telemetry.js", "trackEvent"},
 		// Slot 01: Orbital Synth
 		{"/games/orbital-synth/", "ORBITAL SYNTH"},
 		{"/games/orbital-synth/styles.css", "100dvh"},
@@ -71,6 +74,27 @@ func TestHealthAndEmbeddedArcadeAssets(t *testing.T) {
 		{"/games/core-breaker/js/game.js", "CoreBreakerGame"},
 		{"/games/core-breaker/js/levels.js", "SECTORS"},
 		{"/games/core-breaker/js/audio.js", "ArcadeAudio"},
+		// Slot 03: Neon Bastion
+		{"/games/neon-bastion/", "NEON BASTION"},
+		{"/games/neon-bastion/styles.css", ".build-dock"},
+		{"/games/neon-bastion/js/game.js", "NeonBastionGame"},
+		{"/games/neon-bastion/js/waves.js", "TOWER_DEFS"},
+		{"/games/neon-bastion/js/audio.js", "BastionAudio"},
+		// Slot 04: Pulse Snake
+		{"/games/pulse-snake/", "PULSE SNAKE"},
+		{"/games/pulse-snake/styles.css", ".dpad"},
+		{"/games/pulse-snake/js/game.js", "PulseSnakeGame"},
+		{"/games/pulse-snake/js/audio.js", "SnakeAudio"},
+		// Slot 05: Out of the Box
+		{"/games/out-of-the-box/", "OUT OF THE BOX"},
+		{"/games/out-of-the-box/styles.css", ".toy-dock"},
+		{"/games/out-of-the-box/js/game.js", "OutOfTheBoxGame"},
+		{"/games/out-of-the-box/js/audio.js", "CatAudio"},
+		// Slot 06: Dark Matter
+		{"/games/dark-matter/", "DARK MATTER"},
+		{"/games/dark-matter/styles.css", ".pulse-btn"},
+		{"/games/dark-matter/js/game.js", "DarkMatterGame"},
+		{"/games/dark-matter/js/audio.js", "DarkMatterAudio"},
 	}
 
 	for _, tc := range staticPaths {
@@ -222,5 +246,61 @@ func TestScoresLeaderboardAndValidation(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/scores/core-breaker", strings.NewReader(`{"name":"   ","score":500}`)))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("blank name status = %d, want 400", rec.Code)
+	}
+}
+
+func TestTelemetryEndpointAndOTLPFlush(t *testing.T) {
+	var mu sync.Mutex
+	gotPaths := map[string]int{}
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		gotPaths[r.URL.Path]++
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer collector.Close()
+
+	webFS, err := fs.Sub(embeddedWeb, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	pStore, _ := NewPatchStore(filepath.Join(root, "patches"))
+	sStore, _ := NewScoreStore(filepath.Join(root, "scores"))
+	tel := NewTelemetryExporter(TelemetryConfig{
+		Endpoint:      collector.URL,
+		ServiceName:   "traceflow-arcade",
+		Version:       "test",
+		Environment:   "test",
+		FlushInterval: 60 * 1e9,
+		PatchCountFn:  pStore.TotalPatches,
+		ScoreCountFn:  sStore.TotalEntries,
+	})
+	defer tel.Close()
+	h := newServerWithStores(webFS, pStore, sStore, tel)
+
+	// Valid gameplay beacon
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/telemetry", strings.NewReader(`{"game":"dark-matter","event":"gameover","device":"mobile","score":2450,"sector":3,"durationMs":42000}`)))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("telemetry beacon status = %d, want 204", rec.Code)
+	}
+
+	// Invalid event rejected
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/telemetry", strings.NewReader(`{"game":"dark-matter","event":"bogus"}`)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid telemetry event status = %d, want 400", rec.Code)
+	}
+
+	if err := tel.FlushNow(context.Background()); err != nil {
+		t.Fatalf("FlushNow: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, p := range []string{"/v1/metrics", "/v1/traces", "/v1/logs"} {
+		if gotPaths[p] < 1 {
+			t.Fatalf("expected OTLP POST to %s, got map=%v", p, gotPaths)
+		}
 	}
 }

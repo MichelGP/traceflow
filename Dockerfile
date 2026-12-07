@@ -1,6 +1,6 @@
 FROM golang:1.23-alpine AS builder
 WORKDIR /src
-COPY go.mod main.go main_test.go ./
+COPY go.mod *.go ./
 COPY web ./web
 ARG VERSION=1.0.0
 RUN mkdir -p /empty/patches /empty/scores && \

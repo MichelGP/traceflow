@@ -29,9 +29,10 @@ var embeddedWeb embed.FS
 const (
 	maxPatchBodyBytes = 256 * 1024 // 256 KiB per patch
 	maxSavedPatches   = 120        // Bounded public patch store cap
-	maxScoreBodyBytes = 4 * 1024   // 4 KiB per score submission
-	maxScoresPerGame  = 10         // Top 10 leaderboard per game
-	maxScoreGames     = 16         // Matches 4x4 arcade slots
+	maxScoreBodyBytes     = 4 * 1024 // 4 KiB per score submission
+	maxScoresPerGame      = 10       // Top 10 leaderboard per game
+	maxScoreGames         = 16       // Matches 4x4 arcade slots
+	maxTelemetryBodyBytes = 2 * 1024 // 2 KiB per gameplay beacon
 )
 
 var (
@@ -56,6 +57,16 @@ type ScoreEntry struct {
 	Score     int    `json:"score"`
 	Sector    int    `json:"sector,omitempty"`
 	CreatedAt string `json:"createdAt"`
+}
+
+// TelemetryBeacon represents a bounded anonymous gameplay event from the browser.
+type TelemetryBeacon struct {
+	Game       string `json:"game"`
+	Event      string `json:"event"`
+	Device     string `json:"device"`
+	Score      int    `json:"score"`
+	Sector     int    `json:"sector"`
+	DurationMs int64  `json:"durationMs"`
 }
 
 // PatchStore handles bounded, atomic local JSON persistence of patches.
@@ -353,6 +364,37 @@ func (s *ScoreStore) Add(game string, entry ScoreEntry) ([]ScoreEntry, error) {
 	return list, nil
 }
 
+func (s *ScoreStore) TotalEntries() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return 0
+	}
+	total := 0
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(s.dir, entry.Name()))
+		if err != nil {
+			continue
+		}
+		var list []ScoreEntry
+		if json.Unmarshal(raw, &list) == nil {
+			total += len(list)
+		}
+	}
+	return total
+}
+
+func (s *PatchStore) TotalPatches() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	n, _ := s.countLocked()
+	return n
+}
+
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
@@ -363,7 +405,17 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
-func NewServer(webFS fs.FS, patchDir, scoreDir string) (http.Handler, error) {
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (sr *statusRecorder) WriteHeader(code int) {
+	sr.status = code
+	sr.ResponseWriter.WriteHeader(code)
+}
+
+func NewServer(webFS fs.FS, patchDir, scoreDir string, tel *TelemetryExporter) (http.Handler, error) {
 	patchStore, err := NewPatchStore(patchDir)
 	if err != nil {
 		return nil, err
@@ -372,10 +424,10 @@ func NewServer(webFS fs.FS, patchDir, scoreDir string) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newServerWithStores(webFS, patchStore, scoreStore), nil
+	return newServerWithStores(webFS, patchStore, scoreStore, tel), nil
 }
 
-func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore) http.Handler {
+func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore, tel *TelemetryExporter) http.Handler {
 	_ = mime.AddExtensionType(".js", "text/javascript; charset=utf-8")
 	_ = mime.AddExtensionType(".mjs", "text/javascript; charset=utf-8")
 	_ = mime.AddExtensionType(".css", "text/css; charset=utf-8")
@@ -437,6 +489,7 @@ func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore) htt
 			if created {
 				status = http.StatusCreated
 			}
+			tel.RecordGameEvent("orbital-synth", "patch_saved", "desktop", 0, 0, 0)
 			writeJSON(w, status, saved)
 
 		default:
@@ -519,11 +572,41 @@ func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore) htt
 				writeError(w, http.StatusBadRequest, err.Error())
 				return
 			}
+			tel.RecordGameEvent(game, "score_saved", "desktop", req.Score, req.Sector, 0)
 			writeJSON(w, http.StatusCreated, map[string]any{"game": game, "scores": updated})
 
 		default:
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
+	})
+
+	// Browser gameplay telemetry beacon (/api/telemetry)
+	mux.HandleFunc("/api/telemetry", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		limited := io.LimitReader(r.Body, maxTelemetryBodyBytes+1)
+		raw, err := io.ReadAll(limited)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "failed to read body")
+			return
+		}
+		if len(raw) > maxTelemetryBodyBytes {
+			writeError(w, http.StatusRequestEntityTooLarge, "telemetry payload too large")
+			return
+		}
+		var b TelemetryBeacon
+		if err := json.Unmarshal(raw, &b); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+		if classifyEventKind(b.Event) == "" {
+			writeError(w, http.StatusBadRequest, "invalid telemetry event")
+			return
+		}
+		tel.RecordGameEvent(b.Game, b.Event, b.Device, b.Score, b.Sector, b.DurationMs)
+		w.WriteHeader(http.StatusNoContent)
 	})
 
 	fileServer := http.FileServer(http.FS(webFS))
@@ -532,7 +615,11 @@ func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore) htt
 		fileServer.ServeHTTP(w, r)
 	}))
 
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sr := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		mux.ServeHTTP(sr, r)
+		tel.RecordHTTPRequest(r.URL.Path, sr.status)
+	})
 }
 
 func defaultAddr() string {
@@ -588,10 +675,34 @@ func main() {
 		webFS = sub
 	}
 
-	handler, err := NewServer(webFS, *dataDir, sDir)
+	patchStore, err := NewPatchStore(*dataDir)
 	if err != nil {
-		log.Fatalf("init server: %v", err)
+		log.Fatalf("init patch store: %v", err)
 	}
+	scoreStore, err := NewScoreStore(sDir)
+	if err != nil {
+		log.Fatalf("init score store: %v", err)
+	}
+
+	flushInterval := 15 * time.Second
+	if raw := strings.TrimSpace(os.Getenv("TRACEFLOW_SELF_OTLP_INTERVAL")); raw != "" {
+		if parsed, err := time.ParseDuration(raw); err == nil && parsed >= 3*time.Second {
+			flushInterval = parsed
+		}
+	}
+	tel := NewTelemetryExporter(TelemetryConfig{
+		Endpoint:      os.Getenv("TRACEFLOW_SELF_OTLP_ENDPOINT"),
+		HeadersRaw:    os.Getenv("TRACEFLOW_SELF_OTLP_HEADERS"),
+		ServiceName:   "traceflow-arcade",
+		Version:       version,
+		Environment:   os.Getenv("TRACEFLOW_ENV"),
+		FlushInterval: flushInterval,
+		PatchCountFn:  patchStore.TotalPatches,
+		ScoreCountFn:  scoreStore.TotalEntries,
+	})
+	defer tel.Close()
+
+	handler := newServerWithStores(webFS, patchStore, scoreStore, tel)
 
 	srv := &http.Server{
 		Addr:              *addr,
@@ -606,7 +717,7 @@ func main() {
 	defer stop()
 
 	go func() {
-		log.Printf("Traceflow Arcade v%s listening on %s (patches: %s, scores: %s)", version, *addr, *dataDir, sDir)
+		log.Printf("Traceflow Arcade v%s listening on %s (patches: %s, scores: %s, otlp: %v)", version, *addr, *dataDir, sDir, tel.Enabled())
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("listen: %v", err)
 		}

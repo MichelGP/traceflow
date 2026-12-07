@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#050811" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Out of the Box — Traceflow Arcade</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="cat-shell">
+    <!-- Compact Top HUD -->
+    <header class="hud-bar">
+      <div class="hud-left">
+        <a href="/" class="back-btn" title="Back to Traceflow Arcade" aria-label="Back to Traceflow Arcade">←</a>
+        <div class="hud-stat">
+          <span class="stat-lbl">SCORE</span>
+          <strong id="hud-score">0</strong>
+        </div>
+        <div class="hud-stat">
+          <span class="stat-lbl">BOOPS</span>
+          <strong id="hud-boops">0</strong>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div id="hud-hearts" class="hearts" aria-label="Box saves remaining"></div>
+        <div id="hud-combo" class="combo-pill hidden">×2</div>
+      </div>
+
+      <div class="hud-right">
+        <button id="btn-mute" class="hud-btn" type="button" title="Mute / Unmute">🔊</button>
+      </div>
+    </header>
+
+    <!-- Main Cat-Wrangling Arena -->
+    <main class="stage-wrap">
+      <canvas id="cat-canvas"></canvas>
+
+      <div id="overlay" class="overlay">
+        <div class="overlay-card">
+          <div id="ov-kicker" class="ov-kicker">TRACEFLOW ARCADE · SLOT 05</div>
+          <h1 id="ov-title">OUT OF THE BOX</h1>
+          <p id="ov-desc">If it fits, it sits! <strong>Tap cats to boop them back</strong>, tap the box to snap the flaps shut, and deploy Laser or Yarn distractions before they claim your box.</p>
+
+          <div id="ov-stats" class="ov-stats hidden">
+            <div><span>SCORE</span><strong id="stat-score">0</strong></div>
+            <div><span>TIME</span><strong id="stat-time">0s</strong></div>
+            <div><span>BOOPS</span><strong id="stat-boops">0</strong></div>
+          </div>
+
+          <form id="score-form" class="score-form hidden">
+            <input id="score-name" type="text" maxlength="14" placeholder="Your arcade tag…" autocomplete="nickname" required />
+            <button type="submit" class="cta-btn small">Save</button>
+          </form>
+
+          <div id="leaderboard-box" class="leaderboard hidden">
+            <div class="lb-head">TOP BOX GUARDIANS</div>
+            <ol id="leaderboard-list"></ol>
+          </div>
+
+          <div class="ov-actions">
+            <button id="btn-start" class="cta-btn" type="button">Defend the Box!</button>
+          </div>
+          <div class="ov-hint">Tap cats = BOOP · Tap box = Lid Slam · Use toys below!</div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Thumb Action Dock -->
+    <footer class="toy-dock" aria-label="Cat Distraction Tools">
+      <button id="btn-lid" class="toy-btn amber" type="button">
+        <span class="toy-icon">📦</span>
+        <span class="toy-meta">
+          <strong>Lid Slam</strong>
+          <small id="cd-lid">READY</small>
+        </span>
+      </button>
+      <button id="btn-laser" class="toy-btn pink" type="button">
+        <span class="toy-icon">🔴</span>
+        <span class="toy-meta">
+          <strong>Laser Dot</strong>
+          <small id="cd-laser">READY</small>
+        </span>
+      </button>
+      <button id="btn-yarn" class="toy-btn emerald" type="button">
+        <span class="toy-icon">🧶</span>
+        <span class="toy-meta">
+          <strong>Neon Yarn</strong>
+          <small id="cd-yarn">READY</small>
+        </span>
+      </button>
+    </footer>
+  </div>
+
+  <script type="module" src="./js/game.js"></script>
+</body>
+</html>

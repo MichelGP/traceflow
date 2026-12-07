@@ -8,6 +8,7 @@ import { OrbitalRenderer } from './renderer.js';
 import { PRESETS } from './presets.js';
 import { PUZZLES } from './puzzles.js';
 import { PatchStorage } from './storage.js';
+import { trackEvent } from '../../../js/telemetry.js';
 
 const SOLVED_KEY = 'orbital-synth:solved-puzzles:v1';
 
@@ -356,6 +357,7 @@ class OrbitalApp {
       await this.audio.ensureStarted();
       this.audioUnlocked = true;
       this.dom.audioBanner.classList.add('hidden');
+      trackEvent('orbital-synth', 'start');
     } catch {
       // Will retry on next user gesture
     }
@@ -532,6 +534,7 @@ class OrbitalApp {
     if (!pz) return;
     this.solvedPuzzles.add(pz.id);
     this._saveSolvedSet();
+    trackEvent('orbital-synth', 'victory', { sector: pz.index });
     this._updatePuzzleProgressUI();
     this._renderPuzzleList();
     this.audio.playVictoryFanfare();

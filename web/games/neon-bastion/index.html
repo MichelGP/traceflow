@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#050811" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Neon Bastion — Traceflow Arcade</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="td-shell">
+    <!-- Compact Top HUD -->
+    <header class="hud-bar">
+      <div class="hud-left">
+        <a href="/" class="back-btn" title="Back to Traceflow Arcade" aria-label="Back to Traceflow Arcade">←</a>
+        <div class="hud-stat">
+          <span class="stat-lbl">WAVE</span>
+          <strong id="hud-wave">0/15</strong>
+        </div>
+        <div class="hud-stat">
+          <span class="stat-lbl">ENERGY</span>
+          <strong id="hud-gold" class="gold">120⚡</strong>
+        </div>
+        <div class="hud-stat">
+          <span class="stat-lbl">CORE</span>
+          <strong id="hud-lives" class="lives">20♥</strong>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <button id="btn-speed" class="hud-btn mono" type="button" title="Toggle 1x / 2x speed">1×</button>
+        <button id="btn-wave" class="hud-btn wave-btn" type="button" title="Send Next Wave">▶ Wave</button>
+        <button id="btn-mute" class="hud-btn" type="button" title="Mute / Unmute">🔊</button>
+      </div>
+    </header>
+
+    <!-- Main Tactical Canvas -->
+    <main class="stage-wrap">
+      <canvas id="td-canvas"></canvas>
+
+      <!-- Selected Tower Upgrade/Sell Floating Bar -->
+      <div id="tower-bar" class="tower-bar hidden">
+        <div class="tower-bar-info">
+          <strong id="sel-name">Pulse Lv.1</strong>
+          <span id="sel-stats">DMG 16 · RNG 138</span>
+        </div>
+        <div class="tower-bar-actions">
+          <button id="btn-upgrade" class="tb-btn upgrade" type="button">▲ Upgrade</button>
+          <button id="btn-sell" class="tb-btn sell" type="button">Sell</button>
+          <button id="btn-deselect" class="tb-btn close" type="button">✕</button>
+        </div>
+      </div>
+
+      <!-- Toast -->
+      <div id="td-toast" class="toast hidden"></div>
+
+      <!-- Title / Victory / Game Over Overlay -->
+      <div id="overlay" class="overlay">
+        <div class="overlay-card">
+          <div id="ov-kicker" class="ov-kicker">TRACEFLOW ARCADE · SLOT 03</div>
+          <h1 id="ov-title">NEON BASTION</h1>
+          <p id="ov-desc">Tap glowing grid tiles to build synth turrets along the cosmic lane. Upgrade towers to survive 15 escalating waves (and Endless mode).</p>
+
+          <div id="ov-stats" class="ov-stats hidden">
+            <div><span>SCORE</span><strong id="stat-score">0</strong></div>
+            <div><span>WAVE</span><strong id="stat-wave">1</strong></div>
+            <div><span>DEFEATED</span><strong id="stat-kills">0</strong></div>
+          </div>
+
+          <form id="score-form" class="score-form hidden">
+            <input id="score-name" type="text" maxlength="14" placeholder="Your arcade tag…" autocomplete="nickname" required />
+            <button type="submit" class="cta-btn small">Save</button>
+          </form>
+
+          <div id="leaderboard-box" class="leaderboard hidden">
+            <div class="lb-head">TOP DEFENDERS</div>
+            <ol id="leaderboard-list"></ol>
+          </div>
+
+          <div class="ov-actions">
+            <button id="btn-start" class="cta-btn" type="button">Defend the Core</button>
+            <button id="btn-endless" class="ghost-btn hidden" type="button">Continue Endless Mode →</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Thumb Tower Build Dock -->
+    <footer class="build-dock" aria-label="Build Towers">
+      <button class="build-card active" data-tower="pulse" type="button">
+        <span class="b-dot" style="background:#38bdf8"></span>
+        <span class="b-name">Pulse</span>
+        <span class="b-cost">40⚡</span>
+      </button>
+      <button class="build-card" data-tower="frost" type="button">
+        <span class="b-dot" style="background:#a78bfa"></span>
+        <span class="b-name">Frost</span>
+        <span class="b-cost">55⚡</span>
+      </button>
+      <button class="build-card" data-tower="nova" type="button">
+        <span class="b-dot" style="background:#fb923c"></span>
+        <span class="b-name">Nova</span>
+        <span class="b-cost">75⚡</span>
+      </button>
+      <button class="build-card" data-tower="prism" type="button">
+        <span class="b-dot" style="background:#34d399"></span>
+        <span class="b-name">Prism</span>
+        <span class="b-cost">95⚡</span>
+      </button>
+    </footer>
+  </div>
+
+  <script type="module" src="./js/game.js"></script>
+</body>
+</html>

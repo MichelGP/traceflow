@@ -6,6 +6,10 @@ services:
     environment:
       TRACEFLOW_LISTEN: "0.0.0.0:8090"
       PATCHES_DIR: "/var/lib/traceflow/patches"
+      TRACEFLOW_SELF_OTLP_ENDPOINT: "${TRACEFLOW_SELF_OTLP_ENDPOINT:-http://caddy:8091}"
+      TRACEFLOW_SELF_OTLP_HEADERS: "${TRACEFLOW_SELF_OTLP_HEADERS:-}"
+      TRACEFLOW_SELF_OTLP_INTERVAL: "${TRACEFLOW_SELF_OTLP_INTERVAL:-15s}"
+      TRACEFLOW_ENV: "${TRACEFLOW_ENV:-production}"
       GOMEMLIMIT: "512MiB"
     volumes:
       - traceflow_wishlist:/var/lib/traceflow
@@ -31,6 +35,7 @@ services:
     container_name: traceflow-caddy
     restart: unless-stopped
     environment:
+      OTEL_COLLECTOR_HOST: "${OTEL_COLLECTOR_HOST:-smoke.greypixel.nl}"
       GODEBUG: "tlssha1=0"
       GOMEMLIMIT: "300MiB"
     ports:

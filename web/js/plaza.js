@@ -1,6 +1,9 @@
 // Traceflow Arcade — 4x4 Pad Launcher with live animated mini-canvas game previews.
 
 import { GAMES, TOTAL_SLOTS } from './games.js';
+import { trackEvent } from './telemetry.js';
+
+trackEvent('arcade', 'visit');
 
 const gridEl = document.getElementById('arcade-grid');
 const summaryEl = document.getElementById('slot-summary');
@@ -217,12 +220,203 @@ function drawBreakerPreview(ctx, t) {
   ctx.shadowBlur = 0;
 }
 
+function drawBastionPreview(ctx, t) {
+  ctx.clearRect(0, 0, 240, 240);
+  // Glowing winding lane
+  ctx.strokeStyle = 'rgba(167, 139, 250, 0.35)';
+  ctx.lineWidth = 14;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(42, 46);
+  ctx.lineTo(188, 46);
+  ctx.lineTo(188, 106);
+  ctx.lineTo(54, 106);
+  ctx.lineTo(54, 160);
+  ctx.lineTo(175, 160);
+  ctx.stroke();
+
+  // Turret firing pulse bolt
+  ctx.save();
+  ctx.shadowColor = '#38bdf8';
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = '#090f1d';
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.arc(120, 76, 15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  // Enemy moving along lane + laser zap
+  const p = (t * 0.45) % 1;
+  const ex = p < 0.5 ? 42 + (p * 2) * 146 : 188 - ((p - 0.5) * 2) * 134;
+  const ey = p < 0.5 ? 46 : 106;
+
+  if (Math.sin(t * 9) > 0.35) {
+    ctx.strokeStyle = '#34d399';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(120, 76);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = '#f472b6';
+  ctx.beginPath();
+  ctx.arc(ex, ey, 8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Core nexus
+  ctx.fillStyle = '#38bdf8';
+  ctx.beginPath();
+  ctx.arc(175, 160, 12, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawSnakePreview(ctx, t) {
+  ctx.clearRect(0, 0, 240, 240);
+  // Subtle board frame
+  ctx.strokeStyle = 'rgba(52, 211, 153, 0.28)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([6, 6]);
+  ctx.strokeRect(36, 30, 168, 138);
+  ctx.setLineDash([]);
+
+  // Smooth figure-8 glowing neon snake
+  const segs = 12;
+  for (let i = segs - 1; i >= 0; i--) {
+    const a = t * 2.0 - i * 0.22;
+    const x = 120 + Math.sin(a) * 58;
+    const y = 98 + Math.sin(a * 2) * 34;
+    const frac = 1 - i / segs;
+    ctx.fillStyle = `hsl(${158 + (1 - frac) * 38}, 88%, ${54 + frac * 12}%)`;
+    ctx.beginPath();
+    ctx.arc(x, y, 5 + frac * 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Pulsing energy orb
+  const ox = 166;
+  const oy = 62;
+  ctx.save();
+  ctx.shadowColor = '#facc15';
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = '#facc15';
+  ctx.beginPath();
+  ctx.arc(ox, oy, 7 + Math.sin(t * 6) * 1.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawCatBoxPreview(ctx, t) {
+  ctx.clearRect(0, 0, 240, 240);
+  // Neon cardboard box in center
+  ctx.save();
+  ctx.shadowColor = '#fbbf24';
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = 'rgba(217, 119, 6, 0.22)';
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(84, 72, 72, 62, 6);
+  ctx.fill();
+  ctx.stroke();
+  // Open flaps
+  ctx.beginPath();
+  ctx.moveTo(84, 72); ctx.lineTo(74, 54); ctx.lineTo(166, 54); ctx.lineTo(156, 72);
+  ctx.stroke();
+  ctx.restore();
+
+  // Mischievous neon cat sneaking & bouncing off the box!
+  const cycle = Math.abs(Math.sin(t * 2.4));
+  const cx = 56 + cycle * 42;
+  const cy = 126 - Math.sin(t * 4.8) * 10;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.fillStyle = '#0b1224';
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 3;
+  // Ears
+  ctx.beginPath();
+  ctx.moveTo(-12, -10); ctx.lineTo(-18, -24); ctx.lineTo(-3, -15);
+  ctx.moveTo(12, -10); ctx.lineTo(18, -24); ctx.lineTo(3, -15);
+  ctx.fill(); ctx.stroke();
+  // Head
+  ctx.beginPath();
+  ctx.arc(0, 0, 16, 0, Math.PI * 2);
+  ctx.fill(); ctx.stroke();
+  // Eyes
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.arc(-5, -2, 3, 0, Math.PI * 2);
+  ctx.arc(5, -2, 3, 0, Math.PI * 2);
+  ctx.fill();
+  // Pink nose
+  ctx.fillStyle = '#f472b6';
+  ctx.beginPath();
+  ctx.arc(0, 3, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawDarkMatterPreview(ctx, t) {
+  ctx.clearRect(0, 0, 240, 240);
+  const cx = 120;
+  const cy = 104;
+
+  // Mini warped spacetime mesh
+  ctx.strokeStyle = 'rgba(139, 92, 246, 0.25)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 6; i++) {
+    const p = 32 + i * 29;
+    ctx.beginPath();
+    ctx.moveTo(32, p);
+    ctx.quadraticCurveTo(cx, p + (cy - p) * 0.35, 208, p);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(p, 24);
+    ctx.quadraticCurveTo(p + (cx - p) * 0.35, cy, p, 178);
+    ctx.stroke();
+  }
+
+  // Accretion glow & swirling stars
+  for (let k = 0; k < 4; k++) {
+    const a = t * (2.2 + k * 0.3) + k * 1.57;
+    const rad = 34 + (k % 2) * 18;
+    const sx = cx + Math.cos(a) * rad;
+    const sy = cy + Math.sin(a) * rad * 0.78;
+    ctx.fillStyle = k === 0 ? '#facc15' : '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(sx, sy, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Event horizon core
+  ctx.save();
+  ctx.shadowColor = '#a78bfa';
+  ctx.shadowBlur = 16;
+  ctx.fillStyle = '#020206';
+  ctx.strokeStyle = '#c4b5fd';
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
 function tick(now) {
   const t = now * 0.001;
   drawBg(t);
   for (const p of previews) {
     if (p.type === 'orbital') drawOrbitalPreview(p.ctx, t);
     else if (p.type === 'breaker') drawBreakerPreview(p.ctx, t);
+    else if (p.type === 'bastion') drawBastionPreview(p.ctx, t);
+    else if (p.type === 'snake') drawSnakePreview(p.ctx, t);
+    else if (p.type === 'catbox') drawCatBoxPreview(p.ctx, t);
+    else if (p.type === 'darkmatter') drawDarkMatterPreview(p.ctx, t);
   }
   requestAnimationFrame(tick);
 }

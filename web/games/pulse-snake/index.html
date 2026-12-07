@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#050811" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Pulse Snake — Traceflow Arcade</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="snk-shell">
+    <header class="hud-bar">
+      <div class="hud-left">
+        <a href="/" class="back-btn" title="Back to Traceflow Arcade" aria-label="Back to Traceflow Arcade">←</a>
+        <div class="hud-stat">
+          <span class="stat-lbl">SCORE</span>
+          <strong id="hud-score">0</strong>
+        </div>
+        <div class="hud-stat">
+          <span class="stat-lbl">LENGTH</span>
+          <strong id="hud-len">4</strong>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <span id="hud-mode" class="mode-tag">WARP</span>
+        <button id="btn-pause" class="hud-btn" type="button" title="Pause">❚❚</button>
+        <button id="btn-mute" class="hud-btn" type="button" title="Mute / Unmute">🔊</button>
+      </div>
+    </header>
+
+    <main class="stage-wrap">
+      <canvas id="snk-canvas"></canvas>
+
+      <div id="overlay" class="overlay">
+        <div class="overlay-card">
+          <div id="ov-kicker" class="ov-kicker">TRACEFLOW ARCADE · SLOT 04</div>
+          <h1 id="ov-title">PULSE SNAKE</h1>
+          <p id="ov-desc">Swipe anywhere or tap the D-pad to steer. Eat glowing energy orbs and race for timed golden overdrive orbs.</p>
+
+          <div id="mode-picker" class="mode-picker">
+            <button id="pick-warp" class="pick-btn active" type="button">Warp Walls</button>
+            <button id="pick-classic" class="pick-btn" type="button">Classic Walls</button>
+          </div>
+
+          <div id="ov-stats" class="ov-stats hidden">
+            <div><span>SCORE</span><strong id="stat-score">0</strong></div>
+            <div><span>LENGTH</span><strong id="stat-len">4</strong></div>
+            <div><span>BEST</span><strong id="stat-best">0</strong></div>
+          </div>
+
+          <form id="score-form" class="score-form hidden">
+            <input id="score-name" type="text" maxlength="14" placeholder="Your arcade tag…" autocomplete="nickname" required />
+            <button type="submit" class="cta-btn small">Save</button>
+          </form>
+
+          <div id="leaderboard-box" class="leaderboard hidden">
+            <div class="lb-head">TOP SERPENTS</div>
+            <ol id="leaderboard-list"></ol>
+          </div>
+
+          <div class="ov-actions">
+            <button id="btn-start" class="cta-btn" type="button">Start Run</button>
+          </div>
+          <div class="ov-hint">Swipe anywhere · D-pad below · Arrows / WASD</div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Ergonomic Phone Thumb D-Pad -->
+    <footer class="dpad-bar" aria-label="Directional Controls">
+      <div class="dpad">
+        <button class="dp-btn up" data-dir="up" type="button" aria-label="Up">▲</button>
+        <button class="dp-btn left" data-dir="left" type="button" aria-label="Left">◀</button>
+        <button class="dp-btn down" data-dir="down" type="button" aria-label="Down">▼</button>
+        <button class="dp-btn right" data-dir="right" type="button" aria-label="Right">▶</button>
+      </div>
+    </footer>
+  </div>
+
+  <script type="module" src="./js/game.js"></script>
+</body>
+</html>
