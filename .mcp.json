@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "traceflow": {
-      "type": "http",
-      "url": "https://traceflow.nl/mcp"
-    }
-  }
-}

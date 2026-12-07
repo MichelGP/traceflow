@@ -5,17 +5,8 @@ services:
     restart: unless-stopped
     environment:
       TRACEFLOW_LISTEN: "0.0.0.0:8090"
-      TRACEFLOW_PUBLIC_URL: "https://traceflow.nl"
-      TRACEFLOW_TRUST_PROXY: "true"
-      TRACEFLOW_WISHLIST_PATH: "/var/lib/traceflow/wishlist.json"
-      TRACEFLOW_ADMIN_TOKEN: "${TRACEFLOW_ADMIN_TOKEN:-}"
-      # Optional operator self-telemetry relay (disabled by default; set TRACEFLOW_SELF_OTLP_ENDPOINT=http://caddy:8091
-      # and OTEL_COLLECTOR_HOST=<your-collector-host> in .env to stream self-observability metrics/spans).
-      TRACEFLOW_SELF_OTLP_ENDPOINT: "${TRACEFLOW_SELF_OTLP_ENDPOINT:-}"
-      TRACEFLOW_SELF_OTLP_HEADERS: "${TRACEFLOW_SELF_OTLP_HEADERS:-}"
-      TRACEFLOW_SELF_OTLP_INTERVAL: "${TRACEFLOW_SELF_OTLP_INTERVAL:-15s}"
-      TRACEFLOW_ENV: "${TRACEFLOW_ENV:-production}"
-      GOMEMLIMIT: "950MiB"
+      PATCHES_DIR: "/var/lib/traceflow/patches"
+      GOMEMLIMIT: "512MiB"
     volumes:
       - traceflow_wishlist:/var/lib/traceflow
     read_only: true
@@ -23,10 +14,10 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: 1152m
-    memswap_limit: 1152m
-    cpus: 1.5
-    pids_limit: 256
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
     logging:
       driver: json-file
       options:
@@ -40,7 +31,6 @@ services:
     container_name: traceflow-caddy
     restart: unless-stopped
     environment:
-      OTEL_COLLECTOR_HOST: "${OTEL_COLLECTOR_HOST:-collector.example.invalid}"
       GODEBUG: "tlssha1=0"
       GOMEMLIMIT: "300MiB"
     ports:
@@ -73,7 +63,7 @@ services:
 networks:
   public_edge:
     driver: bridge
-  # Kernel-enforced no-egress bridge: traceflowd can only reach caddy inside this isolated network.
+  # Kernel-enforced no-egress bridge: app container can only communicate with Caddy.
   traceflow_isolated:
     driver: bridge
     internal: true

@@ -8,7 +8,7 @@
 (strict_edge_headers) {
 	header {
 		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
-		Content-Security-Policy "default-src 'none'; script-src 'none'; style-src 'none'; img-src 'none'; font-src 'none'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; upgrade-insecure-requests"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'; upgrade-insecure-requests"
 		X-Frame-Options "DENY"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "no-referrer"
@@ -44,29 +44,9 @@ traceflow.nl {
 				request>headers>Authorization delete
 				request>headers>Cookie delete
 				request>headers>X-Api-Key delete
-				request>headers>X-Traceflow-Token delete
-				request>headers>X-Traceflow-Hmac-Secret delete
 			}
 		}
 	}
 
-	reverse_proxy traceflowd:8090 {
-		header_up X-Traceflow-Client-Proto {http.request.proto}
-		header_up X-Traceflow-TLS-Version {http.request.tls.version}
-		header_up X-Traceflow-ALPN {http.request.tls.proto}
-		header_up X-Traceflow-Conn-Id "{http.request.remote.host}:{http.request.remote.port}"
-	}
-}
-
-# Internal-only OTLP relay (not published in docker-compose ports).
-# Allows traceflowd on the internal:true network to export self-telemetry to your external OTLP Collector over TLS.
-:8091 {
-	reverse_proxy https://{$OTEL_COLLECTOR_HOST}:443 {
-		header_up Host {$OTEL_COLLECTOR_HOST}
-		transport http {
-			tls
-			dial_timeout 3s
-			response_header_timeout 4s
-		}
-	}
+	reverse_proxy traceflowd:8090
 }
