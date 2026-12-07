@@ -920,6 +920,10 @@ class CoreBreakerGame {
       localKey: LOCAL_SCORES_KEY,
       formEl: this.dom.scoreForm,
     });
+    if (result.claimedConflict) {
+      this.scoreSubmitted = false;
+      return;
+    }
     this._renderLeaderboard(result.scores);
   }
 
@@ -952,7 +956,7 @@ class CoreBreakerGame {
       const rank = document.createElement('span');
       rank.className = 'rank';
       rank.textContent = `#${idx + 1}`;
-      left.append(rank, document.createTextNode(s.name || 'Pilot'));
+      left.append(rank, document.createTextNode(`${s.name || 'Pilot'}${s.verified ? ' ✓' : ''}`));
       const right = document.createElement('strong');
       right.textContent = String(s.score || 0);
       li.append(left, right);

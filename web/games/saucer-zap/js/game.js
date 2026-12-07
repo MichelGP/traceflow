@@ -27,10 +27,12 @@ class SaucerZapGame {
     this.ctx = this.canvas.getContext('2d');
     this.audio = new SaucerAudio();
 
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     this.w = 480;
     this.h = 640;
     this.horizonY = 500;
+    this.bgCanvas = document.createElement('canvas');
+    this.bgCtx = this.bgCanvas.getContext('2d');
 
     this.state = 'title'; // 'title' | 'playing' | 'gameover'
     this.round = 1;
@@ -143,12 +145,56 @@ class SaucerZapGame {
     this.w = Math.max(260, rect.width);
     this.h = Math.max(260, rect.height);
     this.horizonY = this.h * 0.80;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     this.canvas.width = Math.floor(this.w * this.dpr);
     this.canvas.height = Math.floor(this.h * this.dpr);
+    this._rebuildBgLayer();
     if (!this.aim.active) {
       this.aim.x = this.w * 0.5;
       this.aim.y = this.h * 0.42;
+    }
+  }
+
+  _rebuildBgLayer() {
+    this.bgCanvas.width = this.canvas.width;
+    this.bgCanvas.height = this.canvas.height;
+    const ctx = this.bgCtx;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+    // Pre-rendered twilight sky + synth sun + cyber-city skyline + ground grid
+    const sky = ctx.createLinearGradient(0, 0, 0, this.horizonY);
+    sky.addColorStop(0, '#030612');
+    sky.addColorStop(0.55, '#0f0e30');
+    sky.addColorStop(1, '#31104d');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, this.w, this.h);
+
+    const sunR = Math.min(78, this.w * 0.16);
+    const sunG = ctx.createLinearGradient(0, this.horizonY - sunR * 1.3, 0, this.horizonY);
+    sunG.addColorStop(0, 'rgba(250, 204, 21, 0.42)');
+    sunG.addColorStop(1, 'rgba(244, 63, 94, 0.28)');
+    ctx.fillStyle = sunG;
+    ctx.beginPath();
+    ctx.arc(this.w * 0.5, this.horizonY - sunR * 0.2, sunR, 0, Math.PI * 2);
+    ctx.fill();
+
+    for (const b of this.buildings) {
+      const bx = b.xFrac * this.w;
+      const bw = b.wFrac * this.w;
+      ctx.fillStyle = '#070a18';
+      ctx.fillRect(bx, this.horizonY - b.h, bw, b.h + 8);
+      if (b.antenna) {
+        ctx.strokeStyle = 'rgba(244, 63, 94, 0.6)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(bx + bw * 0.5, this.horizonY - b.h);
+        ctx.lineTo(bx + bw * 0.5, this.horizonY - b.h - 14);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+      for (let wy = this.horizonY - b.h + 7; wy < this.horizonY - 6; wy += 10) {
+        if ((wy + b.winSeed) % 3 !== 0) ctx.fillRect(bx + 4, wy, Math.max(3, bw - 8), 3);
+      }
     }
   }
 
@@ -597,7 +643,7 @@ class SaucerZapGame {
       try { scores = JSON.parse(localStorage.getItem(LOCAL_SCORES_KEY) || '[]'); } catch { scores = []; }
     }
     this.dom.lbList.innerHTML = scores.length
-      ? scores.slice(0, 7).map((s, i) => `<li><span><span class="rank">#${i + 1}</span>${this._esc(s.name)}</span><strong>${s.score}</strong></li>`).join('')
+      ? scores.slice(0, 7).map((s, i) => `<li><span><span class="rank">#${i + 1}</span>${this._esc(s.name)}${s.verified ? ' ✓' : ''}</span><strong>${s.score}</strong></li>`).join('')
       : '<li><span style="color:#94a3b8">No hunters logged yet!</span></li>';
   }
 
@@ -614,8 +660,12 @@ class SaucerZapGame {
       localKey: LOCAL_SCORES_KEY,
       formEl: this.dom.scoreForm,
     });
+    if (result.claimedConflict) {
+      this.scoreSubmitted = false;
+      return;
+    }
     if (result.scores.length) {
-      this.dom.lbList.innerHTML = result.scores.slice(0, 7).map((s, i) => `<li><span><span class="rank">#${i + 1}</span>${this._esc(s.name)}</span><strong>${s.score}</strong></li>`).join('');
+      this.dom.lbList.innerHTML = result.scores.slice(0, 7).map((s, i) => `<li><span><span class="rank">#${i + 1}</span>${this._esc(s.name)}${s.verified ? ' ✓' : ''}</span><strong>${s.score}</strong></li>`).join('');
     }
   }
 
@@ -627,7 +677,7 @@ class SaucerZapGame {
       const sp = speed * (0.35 + Math.random() * 0.9);
       this.particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, decay: 1.8 + Math.random(), size: 2.2 + Math.random() * 2.8, color });
     }
-    if (this.particles.length > 420) this.particles.splice(0, this.particles.length - 420);
+    if (this.particles.length > 180) this.particles.splice(0, this.particles.length - 180);
   }
 
   _emitRipple(x, y, color, maxR) {
@@ -889,18 +939,15 @@ class SaucerZapGame {
       ctx.restore();
     }
 
-    // Dramatic Abductor tractor-beam cone beaming onto the city!
+    // Dramatic Abductor tractor-beam cone (fast alpha fill, zero per-frame gradient!)
     if (s.kind === 'abductor' && !s.dead && !s.escaped && Math.sin(s.tractorPhase) > 0.15) {
-      const alpha = (Math.sin(s.tractorPhase) - 0.15) * 0.28;
-      const tg = ctx.createLinearGradient(s.x, s.y, s.x, this.horizonY);
-      tg.addColorStop(0, `rgba(244, 114, 182, ${alpha})`);
-      tg.addColorStop(1, 'rgba(34, 211, 238, 0.02)');
-      ctx.fillStyle = tg;
+      const alpha = (Math.sin(s.tractorPhase) - 0.15) * 0.2;
+      ctx.fillStyle = `rgba(244, 114, 182, ${alpha})`;
       ctx.beginPath();
       ctx.moveTo(s.x - 8, s.y + 6);
       ctx.lineTo(s.x + 8, s.y + 6);
-      ctx.lineTo(s.x + 42, this.horizonY);
-      ctx.lineTo(s.x - 42, this.horizonY);
+      ctx.lineTo(s.x + 40, this.horizonY);
+      ctx.lineTo(s.x - 40, this.horizonY);
       ctx.closePath();
       ctx.fill();
     }
@@ -911,8 +958,14 @@ class SaucerZapGame {
     else ctx.rotate(Math.max(-0.28, Math.min(0.28, s.vx * 0.0009)));
 
     const col = s.hitFlash > 0.2 ? '#ffffff' : s.color;
-    ctx.shadowColor = col;
-    ctx.shadowBlur = s.kind === 'mothership' || s.kind === 'golden' ? 24 : 15;
+
+    // Fast GPU-friendly neon outer aura (replaces expensive shadowBlur!)
+    ctx.fillStyle = col;
+    ctx.globalAlpha = 0.22;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, s.r * 1.24, s.r * 0.56, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
 
     // Glass dome
     ctx.fillStyle = s.dome;
@@ -973,21 +1026,14 @@ class SaucerZapGame {
     const sy = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
     ctx.translate(sx, sy);
 
-    // Dramatic alien invasion twilight sky
-    const sky = ctx.createLinearGradient(0, 0, 0, this.horizonY);
-    sky.addColorStop(0, '#030612');
-    sky.addColorStop(0.55, '#0f0e30');
-    sky.addColorStop(1, '#31104d');
-    ctx.fillStyle = sky;
-    ctx.fillRect(-24, -24, this.w + 48, this.h + 48);
+    // Blit pre-rendered static sky, sun & cyber-city skyline in 1 GPU call!
+    ctx.drawImage(this.bgCanvas, 0, 0, this.w, this.h);
 
-    // Twinkling stars + shooting stars
-    for (const st of this.stars) {
-      const a = 0.22 + 0.55 * (0.5 + 0.5 * Math.sin(this.time * st.sp + st.ph));
-      ctx.fillStyle = `rgba(224, 242, 254, ${a})`;
-      ctx.beginPath();
-      ctx.arc(st.x * this.w, st.y * this.horizonY, st.rad, 0, Math.PI * 2);
-      ctx.fill();
+    // Lightweight twinkling stars + shooting stars
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
+    for (let i = 0; i < this.stars.length; i += 2) {
+      const st = this.stars[i];
+      ctx.fillRect(st.x * this.w, st.y * this.horizonY, st.rad * 1.4, st.rad * 1.4);
     }
     for (const ss of this.shootingStars) {
       ctx.strokeStyle = `rgba(224, 242, 254, ${ss.life})`;
@@ -998,55 +1044,20 @@ class SaucerZapGame {
       ctx.stroke();
     }
 
-    // Sweeping Anti-Air Cyber-City Searchlights!
-    ctx.save();
+    // Fast sweeping anti-air searchlights (zero per-frame gradient allocations!)
+    ctx.fillStyle = this.overdriveTimer > 0 ? 'rgba(232, 121, 249, 0.09)' : 'rgba(56, 189, 248, 0.08)';
     for (let i = 0; i < 3; i++) {
       const bx = this.w * (0.18 + i * 0.32);
       const sway = Math.sin(this.time * (0.7 + i * 0.28) + i * 2.1) * 0.48;
       const ang = -Math.PI / 2 + sway;
-      const len = this.horizonY * 1.15;
-      const grad = ctx.createLinearGradient(bx, this.horizonY, bx + Math.cos(ang) * len, this.horizonY + Math.sin(ang) * len);
-      grad.addColorStop(0, this.overdriveTimer > 0 ? 'rgba(232, 121, 249, 0.16)' : 'rgba(56, 189, 248, 0.13)');
-      grad.addColorStop(1, 'transparent');
-      ctx.fillStyle = grad;
+      const len = this.horizonY * 1.1;
       ctx.beginPath();
-      ctx.moveTo(bx - 6, this.horizonY);
-      ctx.lineTo(bx + 6, this.horizonY);
-      ctx.lineTo(bx + Math.cos(ang + 0.09) * len, this.horizonY + Math.sin(ang + 0.09) * len);
-      ctx.lineTo(bx + Math.cos(ang - 0.09) * len, this.horizonY + Math.sin(ang - 0.09) * len);
+      ctx.moveTo(bx - 5, this.horizonY);
+      ctx.lineTo(bx + 5, this.horizonY);
+      ctx.lineTo(bx + Math.cos(ang + 0.08) * len, this.horizonY + Math.sin(ang + 0.08) * len);
+      ctx.lineTo(bx + Math.cos(ang - 0.08) * len, this.horizonY + Math.sin(ang - 0.08) * len);
       ctx.closePath();
       ctx.fill();
-    }
-    ctx.restore();
-
-    // Neon Moon / Synth Sun glow
-    const sunR = Math.min(78, this.w * 0.16);
-    const sunG = ctx.createLinearGradient(0, this.horizonY - sunR * 1.3, 0, this.horizonY);
-    sunG.addColorStop(0, 'rgba(250, 204, 21, 0.42)');
-    sunG.addColorStop(1, 'rgba(244, 63, 94, 0.28)');
-    ctx.fillStyle = sunG;
-    ctx.beginPath();
-    ctx.arc(this.w * 0.5, this.horizonY - sunR * 0.2, sunR, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Distant illuminated cyber-city skyline silhouette
-    for (const b of this.buildings) {
-      const bx = b.xFrac * this.w;
-      const bw = b.wFrac * this.w;
-      ctx.fillStyle = '#070a18';
-      ctx.fillRect(bx, this.horizonY - b.h, bw, b.h + 8);
-      if (b.antenna) {
-        ctx.strokeStyle = 'rgba(244, 63, 94, 0.6)';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(bx + bw * 0.5, this.horizonY - b.h);
-        ctx.lineTo(bx + bw * 0.5, this.horizonY - b.h - 14);
-        ctx.stroke();
-      }
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
-      for (let wy = this.horizonY - b.h + 7; wy < this.horizonY - 6; wy += 10) {
-        if ((wy + b.winSeed) % 3 !== 0) ctx.fillRect(bx + 4, wy, Math.max(3, bw - 8), 3);
-      }
     }
 
     // Smoke plumes behind saucers/fireballs
@@ -1093,7 +1104,7 @@ class SaucerZapGame {
       ctx.stroke();
     }
 
-    // Heavy Twin Plasma Rail-Cannons at bottom corners
+    // Heavy Twin Plasma Rail-Cannons at bottom corners (zero shadowBlur!)
     const cannonY = this.h - 10 + this.cannonRecoil * 9;
     const hyper = this.overdriveTimer > 0;
     [this.w * 0.18, this.w * 0.82].forEach((cx) => {
@@ -1101,17 +1112,13 @@ class SaucerZapGame {
       ctx.save();
       ctx.translate(cx, cannonY);
       ctx.rotate(ang);
-      ctx.shadowColor = hyper ? '#e879f9' : '#22d3ee';
-      ctx.shadowBlur = hyper ? 18 : 10;
       ctx.fillStyle = '#0b1224';
       ctx.strokeStyle = hyper ? '#e879f9' : '#38bdf8';
       ctx.lineWidth = 2.6;
-      // Heavy twin rail barrels
       ctx.fillRect(0, -10, 38, 7);
       ctx.strokeRect(0, -10, 38, 7);
       ctx.fillRect(0, 3, 38, 7);
       ctx.strokeRect(0, 3, 38, 7);
-      // Glowing plasma core chamber
       ctx.fillStyle = hyper ? '#facc15' : (this.cannonHeat > 0.4 ? '#bef264' : '#22d3ee');
       ctx.fillRect(4, -2.5, 32, 5);
       ctx.restore();
@@ -1133,56 +1140,60 @@ class SaucerZapGame {
       ctx.restore();
     }
 
-    // Additive Heavy Railgun Beams, Lightning Chain Arcs, Localized Fireballs & Sparks!
+    // Additive Heavy Railgun Beams, Lightning Chain Arcs, Fast Concentric Fireballs & Sparks (ZERO shadowBlur!)
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
 
     for (const b of this.beams) {
-      ctx.shadowColor = b.color;
-      ctx.shadowBlur = b.hyper ? 28 : 18;
+      const a = Math.max(0, b.life);
+      // Outer soft plasma halo
       ctx.strokeStyle = b.color;
-      ctx.globalAlpha = Math.max(0, b.life);
-      ctx.lineWidth = (b.hyper ? 11 : 7) * b.life;
+      ctx.globalAlpha = a * 0.32;
+      ctx.lineWidth = (b.hyper ? 22 : 14) * a;
       ctx.beginPath();
       ctx.moveTo(b.x1, b.y1);
       ctx.lineTo(b.x2, b.y2);
       ctx.stroke();
 
-      // Blinding white inner plasma beam
+      // Core neon beam
+      ctx.globalAlpha = a * 0.9;
+      ctx.lineWidth = (b.hyper ? 9 : 5.5) * a;
+      ctx.stroke();
+
+      // Blinding white inner core
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = (b.hyper ? 4.5 : 2.6) * b.life;
+      ctx.lineWidth = (b.hyper ? 4 : 2.2) * a;
       ctx.stroke();
 
       // Crackling plasma arc wrapping the rail beam
       ctx.strokeStyle = b.hyper ? '#fef08a' : '#bef264';
-      ctx.lineWidth = 1.8 * b.life;
-      this._drawLightningLine(ctx, b.x1, b.y1, b.x2, b.y2, b.hyper ? 20 : 12);
+      ctx.lineWidth = 1.6 * a;
+      this._drawLightningLine(ctx, b.x1, b.y1, b.x2, b.y2, b.hyper ? 18 : 11);
     }
 
     for (const ca of this.chainArcs) {
-      ctx.shadowColor = ca.color;
-      ctx.shadowBlur = 18;
+      const a = Math.max(0, ca.life);
       ctx.strokeStyle = ca.color;
-      ctx.globalAlpha = Math.max(0, ca.life);
-      ctx.lineWidth = 3.5 * ca.life;
-      this._drawLightningLine(ctx, ca.x1, ca.y1, ca.x2, ca.y2, 24);
+      ctx.globalAlpha = a * 0.85;
+      ctx.lineWidth = 3.2 * a;
+      this._drawLightningLine(ctx, ca.x1, ca.y1, ca.x2, ca.y2, 22);
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.4 * ca.life;
-      this._drawLightningLine(ctx, ca.x1, ca.y1, ca.x2, ca.y2, 16);
+      ctx.lineWidth = 1.3 * a;
+      this._drawLightningLine(ctx, ca.x1, ca.y1, ca.x2, ca.y2, 14);
     }
 
+    // Fast 3-layer concentric fireballs (zero per-frame RadialGradient allocations!)
     for (const fb of this.fireballs) {
       const a = Math.max(0, fb.life);
-      const g = ctx.createRadialGradient(fb.x, fb.y, 1, fb.x, fb.y, fb.r);
-      g.addColorStop(0, '#ffffff');
-      g.addColorStop(0.3, '#fef08a');
-      g.addColorStop(0.62, fb.color);
-      g.addColorStop(1, 'transparent');
-      ctx.globalAlpha = Math.min(1, a * 1.15);
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(fb.x, fb.y, fb.r, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillStyle = fb.color;
+      ctx.globalAlpha = a * 0.42;
+      ctx.beginPath(); ctx.arc(fb.x, fb.y, fb.r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.globalAlpha = a * 0.68;
+      ctx.beginPath(); ctx.arc(fb.x, fb.y, fb.r * 0.56, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = a * 0.9;
+      ctx.beginPath(); ctx.arc(fb.x, fb.y, fb.r * 0.25, 0, Math.PI * 2); ctx.fill();
     }
 
     for (const sp of this.spikes) {

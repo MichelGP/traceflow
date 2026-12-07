@@ -19,7 +19,7 @@
           <span class="brand-orb" aria-hidden="true"></span>
           <div>
             <h1>TRACEFLOW ARCADE</h1>
-            <p id="slot-summary" class="subtitle">7 / 16 MOBILE SLOTS · 2 DESKTOP EDITIONS</p>
+            <p id="slot-summary" class="subtitle">8 / 16 MOBILE SLOTS · 2 DESKTOP EDITIONS</p>
           </div>
         </div>
 
@@ -47,6 +47,13 @@
             title="Roll random arcade name"
             aria-label="Roll random arcade name"
           >🎲</button>
+          <button
+            id="btn-claim-name"
+            class="icon-btn claim-btn"
+            type="button"
+            title="Claim this tag or link from another device"
+            aria-label="Claim this tag or link from another device"
+          >🔒</button>
         </div>
 
         <button id="btn-open-scores" class="scores-btn" type="button">
@@ -88,6 +95,66 @@
       <div class="modal-foot">
         <span id="sb-status" class="sb-status">SYNCING…</span>
         <span id="sb-player-badge" class="sb-player-badge"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Zero-Account Tag Claim & Device Link Modal -->
+  <div id="claim-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="claim-title">
+    <div class="modal-card claim-card">
+      <div class="modal-head">
+        <div>
+          <h2 id="claim-title">🔒 CLAIM ARCADE TAG</h2>
+          <p class="modal-sub">ZERO ACCOUNT · INSTANT DEVICE LOCK</p>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-close-claim" class="icon-btn" type="button" title="Close" aria-label="Close">✕</button>
+        </div>
+      </div>
+
+      <div class="claim-body">
+        <div class="claim-hero">
+          <span class="claim-tag-lbl">CURRENT TAG</span>
+          <strong id="claim-tag-name" class="claim-tag-val">—</strong>
+          <span id="claim-status-pill" class="claim-status-pill">CHECKING…</span>
+        </div>
+
+        <p id="claim-desc" class="claim-desc">
+          Claim your tag with one tap so nobody else can post scores under it — no email or password needed.
+        </p>
+
+        <button id="btn-do-claim" class="claim-primary-btn hidden" type="button">
+          🔒 CLAIM TAG ON THIS DEVICE
+        </button>
+
+        <div id="claim-code-section" class="claim-code-section hidden">
+          <div class="claim-code-lbl">DEVICE LINK CODE (SAVE TO USE ON ANOTHER PHONE OR PC)</div>
+          <div class="claim-code-box">
+            <code id="claim-code-text" class="claim-code">TF-XXXX-XXXX-XXXX</code>
+            <button id="btn-copy-code" class="claim-copy-btn" type="button">COPY</button>
+          </div>
+          <p class="claim-note">
+            Your browser stays unlocked automatically. Scores submitted under this tag display a verified <span class="verified-badge">✓</span> badge.
+          </p>
+        </div>
+
+        <div id="claim-link-section" class="claim-link-section hidden">
+          <div class="claim-divider"><span>LINK EXISTING DEVICE CODE</span></div>
+          <form id="link-form" class="link-form">
+            <input
+              id="link-code-input"
+              type="text"
+              maxlength="24"
+              placeholder="TF-XXXX-XXXX-XXXX"
+              autocomplete="off"
+              spellcheck="false"
+              aria-label="Enter device link code"
+            />
+            <button id="btn-do-link" class="claim-link-btn" type="submit">LINK</button>
+          </form>
+        </div>
+
+        <div id="claim-feedback" class="claim-feedback hidden" role="status"></div>
       </div>
     </div>
   </div>

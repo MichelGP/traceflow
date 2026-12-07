@@ -29,8 +29,12 @@ func setupEmbeddedServer(t *testing.T) (http.Handler, *PatchStore, *ScoreStore) 
 	if err != nil {
 		t.Fatalf("NewScoreStore: %v", err)
 	}
+	nStore, err := NewNameStore(filepath.Join(root, "names.json"))
+	if err != nil {
+		t.Fatalf("NewNameStore: %v", err)
+	}
 	tel := NewTelemetryExporter(TelemetryConfig{})
-	return newServerWithStores(webFS, pStore, sStore, tel), pStore, sStore
+	return newServerWithStores(webFS, pStore, sStore, nStore, tel), pStore, sStore
 }
 
 func TestHealthAndEmbeddedArcadeAssets(t *testing.T) {
@@ -108,6 +112,12 @@ func TestHealthAndEmbeddedArcadeAssets(t *testing.T) {
 		{"/games/saucer-zap/styles.css", ".zap-shell"},
 		{"/games/saucer-zap/js/audio.js", "SaucerAudio"},
 		{"/games/saucer-zap/js/game.js", "SaucerZapGame"},
+		// Slot 08: Tilt Core
+		{"/games/tilt-core/", "TILT CORE"},
+		{"/games/tilt-core/styles.css", ".tilt-shell"},
+		{"/games/tilt-core/js/audio.js", "TiltAudio"},
+		{"/games/tilt-core/js/levels.js", "LEVELS"},
+		{"/games/tilt-core/js/game.js", "TiltCoreGame"},
 		// Desktop Edition: Neon Bastion: Overdrive
 		{"/games/neon-bastion-desktop/", "NEON BASTION: OVERDRIVE"},
 		{"/games/neon-bastion-desktop/styles.css", ".nuke-btn"},
@@ -308,6 +318,7 @@ func TestTelemetryEndpointAndOTLPFlush(t *testing.T) {
 	root := t.TempDir()
 	pStore, _ := NewPatchStore(filepath.Join(root, "patches"))
 	sStore, _ := NewScoreStore(filepath.Join(root, "scores"))
+	nStore, _ := NewNameStore(filepath.Join(root, "names.json"))
 	_, _ = sStore.Add("saucer-zap", ScoreEntry{Name: "Ace", Score: 4200, Sector: 3})
 	tel := NewTelemetryExporter(TelemetryConfig{
 		Endpoint:       collector.URL,
@@ -320,7 +331,7 @@ func TestTelemetryEndpointAndOTLPFlush(t *testing.T) {
 		ScoresByGameFn: sStore.CountsByGame,
 	})
 	defer tel.Close()
-	h := newServerWithStores(webFS, pStore, sStore, tel)
+	h := newServerWithStores(webFS, pStore, sStore, nStore, tel)
 
 	// Valid gameplay popularity beacons: visit, start, heartbeat, gameover
 	for _, body := range []string{
@@ -365,5 +376,86 @@ func TestTelemetryEndpointAndOTLPFlush(t *testing.T) {
 		if !strings.Contains(metricsPayload, wantMetric) {
 			t.Fatalf("OTLP metrics payload missing %q", wantMetric)
 		}
+	}
+}
+
+func TestNameClaimingAndScoreVerification(t *testing.T) {
+	h, _, _ := setupEmbeddedServer(t)
+
+	// 1. Check unclaimed tag status
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/names/StyleX", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status check = %d, want 200", rec.Code)
+	}
+	var statusResp struct {
+		Name    string `json:"name"`
+		Claimed bool   `json:"claimed"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &statusResp); err != nil {
+		t.Fatal(err)
+	}
+	if statusResp.Claimed {
+		t.Fatalf("expected StyleX unclaimed initially")
+	}
+
+	// 2. Claim tag (zero-account 1-tap)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/names/claim", strings.NewReader(`{"name":"StyleX"}`)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("claim status = %d, want 201 (body=%s)", rec.Code, rec.Body.String())
+	}
+	var claimResp struct {
+		Name  string `json:"name"`
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &claimResp); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(claimResp.Token, "TF-") || len(claimResp.Token) != 17 {
+		t.Fatalf("unexpected token format: %q", claimResp.Token)
+	}
+
+	// 3. Duplicate claim (different case, no token) rejected with 409
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/names/claim", strings.NewReader(`{"name":"stylex"}`)))
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("duplicate claim status = %d, want 409", rec.Code)
+	}
+
+	// 4. Verify link code (valid -> 200, invalid -> 401)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/names/verify", strings.NewReader(fmt.Sprintf(`{"name":"stylex","token":%q}`, claimResp.Token))))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("verify valid status = %d, want 200 (body=%s)", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/names/verify", strings.NewReader(`{"name":"StyleX","token":"TF-0000-0000-0000"}`)))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("verify invalid status = %d, want 401", rec.Code)
+	}
+
+	// 5. Score submission under claimed tag without token rejected with 403
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/scores/tilt-core", strings.NewReader(`{"name":"stylex","score":1500,"sector":3}`)))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("impersonated score status = %d, want 403", rec.Code)
+	}
+
+	// 6. Score submission with valid token succeeds (201) and marks entry verified:true
+	validScoreBody := fmt.Sprintf(`{"name":"stylex","score":2850,"sector":5,"claimToken":%q}`, claimResp.Token)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/scores/tilt-core", strings.NewReader(validScoreBody)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("verified score status = %d, want 201 (body=%s)", rec.Code, rec.Body.String())
+	}
+	var scoreResp struct {
+		Scores []ScoreEntry `json:"scores"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &scoreResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(scoreResp.Scores) != 1 || !scoreResp.Scores[0].Verified || scoreResp.Scores[0].Name != "StyleX" {
+		t.Fatalf("expected verified canonical StyleX score, got %+v", scoreResp.Scores)
 	}
 }

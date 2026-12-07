@@ -560,7 +560,7 @@ class DarkMatterGame {
       try { scores = JSON.parse(localStorage.getItem(LOCAL_SCORES_KEY) || '[]'); } catch { scores = []; }
     }
     this.dom.lbList.innerHTML = scores.length
-      ? scores.slice(0, 7).map((s, i) => `<li><span><span class="rank">#${i + 1}</span>${this._esc(s.name)}</span><strong>${s.score}</strong></li>`).join('')
+      ? scores.slice(0, 7).map((s, i) => `<li><span><span class="rank">#${i + 1}</span>${this._esc(s.name)}${s.verified ? ' ✓' : ''}</span><strong>${s.score}</strong></li>`).join('')
       : '<li><span style="color:#94a3b8">No singularities logged yet!</span></li>';
   }
 
@@ -577,8 +577,12 @@ class DarkMatterGame {
       localKey: LOCAL_SCORES_KEY,
       formEl: this.dom.scoreForm,
     });
+    if (result.claimedConflict) {
+      this.scoreSubmitted = false;
+      return;
+    }
     if (result.scores.length) {
-      this.dom.lbList.innerHTML = result.scores.slice(0, 7).map((s, i) => `<li><span><span class="rank">#${i + 1}</span>${this._esc(s.name)}</span><strong>${s.score}</strong></li>`).join('');
+      this.dom.lbList.innerHTML = result.scores.slice(0, 7).map((s, i) => `<li><span><span class="rank">#${i + 1}</span>${this._esc(s.name)}${s.verified ? ' ✓' : ''}</span><strong>${s.score}</strong></li>`).join('');
     }
   }
 

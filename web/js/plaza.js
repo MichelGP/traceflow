@@ -2,7 +2,17 @@
 // Persistent Global Scoreboard & live animated mini-canvas previews.
 
 import { GAMES, DESKTOP_GAMES, ALL_SCORED_GAMES, TOTAL_SLOTS } from './games.js';
-import { getPlayerName, setPlayerName, randomPlayerName, fetchWithTimeout } from './player.js';
+import {
+  getPlayerName,
+  setPlayerName,
+  randomPlayerName,
+  fetchWithTimeout,
+  hasClaimToken,
+  getClaimToken,
+  checkNameStatus,
+  claimPlayerName,
+  linkPlayerName,
+} from './player.js';
 import { trackEvent } from './telemetry.js';
 
 const gridEl = document.getElementById('arcade-grid');
@@ -16,6 +26,7 @@ const btnViewMobile = document.getElementById('btn-view-mobile');
 const btnViewDesktop = document.getElementById('btn-view-desktop');
 const playerInput = document.getElementById('player-name-input');
 const diceBtn = document.getElementById('btn-player-dice');
+const claimBtn = document.getElementById('btn-claim-name');
 const openScoresBtn = document.getElementById('btn-open-scores');
 
 const modalEl = document.getElementById('scoreboard-modal');
@@ -25,6 +36,20 @@ const sbTabsEl = document.getElementById('sb-tabs');
 const sbBodyEl = document.getElementById('sb-body');
 const sbStatusEl = document.getElementById('sb-status');
 const sbPlayerBadgeEl = document.getElementById('sb-player-badge');
+
+const claimModalEl = document.getElementById('claim-modal');
+const closeClaimBtn = document.getElementById('btn-close-claim');
+const claimTagNameEl = document.getElementById('claim-tag-name');
+const claimStatusPillEl = document.getElementById('claim-status-pill');
+const claimDescEl = document.getElementById('claim-desc');
+const doClaimBtn = document.getElementById('btn-do-claim');
+const claimCodeSectionEl = document.getElementById('claim-code-section');
+const claimCodeTextEl = document.getElementById('claim-code-text');
+const copyCodeBtn = document.getElementById('btn-copy-code');
+const claimLinkSectionEl = document.getElementById('claim-link-section');
+const linkFormEl = document.getElementById('link-form');
+const linkCodeInputEl = document.getElementById('link-code-input');
+const claimFeedbackEl = document.getElementById('claim-feedback');
 
 // --- Mobile / Desktop View Switcher (hidden & locked to mobile on phones) ---
 const VIEW_KEY = 'traceflow-arcade:view:v1';
@@ -76,23 +101,38 @@ function applyView(mode) {
 btnViewMobile?.addEventListener('click', () => applyView('mobile'));
 btnViewDesktop?.addEventListener('click', () => applyView('desktop'));
 
-// --- Shared persistent player tag (type custom or 1-tap 🎲) ---
+// --- Shared persistent player tag (type custom, 1-tap 🎲, or 🔒 zero-account claim) ---
+function syncClaimBtn(name) {
+  if (!claimBtn) return;
+  const claimedHere = hasClaimToken(name);
+  claimBtn.classList.toggle('claimed', claimedHere);
+  claimBtn.textContent = claimedHere ? '✓' : '🔒';
+  claimBtn.title = claimedHere
+    ? 'Tag claimed on this device — tap to view link code'
+    : 'Claim this tag or link from another device';
+  claimBtn.setAttribute('aria-label', claimBtn.title);
+}
+
 function syncPlayerUI() {
   const name = getPlayerName();
   if (playerInput && document.activeElement !== playerInput) {
     playerInput.value = name;
   }
+  const claimedHere = hasClaimToken(name);
   if (sbPlayerBadgeEl) {
-    sbPlayerBadgeEl.textContent = `TAG: ${name}`;
+    sbPlayerBadgeEl.textContent = claimedHere ? `TAG: ${name} ✓` : `TAG: ${name}`;
   }
+  syncClaimBtn(name);
 }
 syncPlayerUI();
 
 playerInput?.addEventListener('input', () => {
   const v = playerInput.value.trim();
   if (v) {
-    setPlayerName(v);
-    if (sbPlayerBadgeEl) sbPlayerBadgeEl.textContent = `TAG: ${v.slice(0, 14)}`;
+    const clean = setPlayerName(v);
+    const claimedHere = hasClaimToken(clean);
+    if (sbPlayerBadgeEl) sbPlayerBadgeEl.textContent = claimedHere ? `TAG: ${clean} ✓` : `TAG: ${clean}`;
+    syncClaimBtn(clean);
   }
 });
 
@@ -358,6 +398,13 @@ function renderScoreboardBody() {
         const strong = document.createElement('strong');
         strong.textContent = `#1 ${top.name}`;
         holder.appendChild(strong);
+        if (top.verified) {
+          const vb = document.createElement('span');
+          vb.className = 'verified-badge';
+          vb.title = 'Claimed tag';
+          vb.textContent = '✓';
+          holder.appendChild(vb);
+        }
         if (top.sector > 0 && g.stagePrefix) {
           holder.appendChild(document.createTextNode(` · ${g.stagePrefix}${top.sector}`));
         }
@@ -418,6 +465,13 @@ function renderScoreboardBody() {
       const nameSpan = document.createElement('span');
       nameSpan.className = 'sb-name';
       nameSpan.textContent = entry.name || 'Anon';
+      if (entry.verified) {
+        const vb = document.createElement('span');
+        vb.className = 'verified-badge';
+        vb.title = 'Claimed tag';
+        vb.textContent = '✓';
+        nameSpan.appendChild(vb);
+      }
 
       const stageSpan = document.createElement('span');
       stageSpan.className = 'sb-stage';
@@ -462,9 +516,143 @@ refreshScoresBtn?.addEventListener('click', fetchAllScores);
 modalEl?.addEventListener('click', (e) => {
   if (e.target === modalEl) closeScoreboardModal();
 });
+// --- Zero-Account Tag Claim & Device Link Modal ---
+function setClaimFeedback(msg, ok = true) {
+  if (!claimFeedbackEl) return;
+  if (!msg) {
+    claimFeedbackEl.classList.add('hidden');
+    claimFeedbackEl.textContent = '';
+    return;
+  }
+  claimFeedbackEl.textContent = msg;
+  claimFeedbackEl.className = `claim-feedback ${ok ? 'ok' : 'err'}`;
+}
+
+function renderClaimState(name, { claimed, ownedHere }) {
+  claimTagNameEl.textContent = name;
+  claimStatusPillEl.className = 'claim-status-pill';
+
+  if (ownedHere) {
+    claimStatusPillEl.classList.add('owned');
+    claimStatusPillEl.textContent = '✓ CLAIMED ON THIS DEVICE';
+    claimDescEl.textContent = 'Only devices with your code can submit high scores under this tag.';
+    doClaimBtn.classList.add('hidden');
+    claimCodeTextEl.textContent = getClaimToken(name) || 'SAVED';
+    claimCodeSectionEl.classList.remove('hidden');
+    claimLinkSectionEl.classList.add('hidden');
+  } else if (claimed) {
+    claimStatusPillEl.classList.add('taken');
+    claimStatusPillEl.textContent = '🔒 CLAIMED ON ANOTHER DEVICE';
+    claimDescEl.textContent = 'This tag is already locked. Paste its TF-XXXX-XXXX-XXXX code below to link this device, or pick a different tag.';
+    doClaimBtn.classList.add('hidden');
+    claimCodeSectionEl.classList.add('hidden');
+    claimLinkSectionEl.classList.remove('hidden');
+  } else {
+    claimStatusPillEl.textContent = 'OPEN TAG · AVAILABLE';
+    claimDescEl.textContent = 'Lock this tag with one tap — no account or email needed. You get a short code to reuse it on another device.';
+    doClaimBtn.textContent = `🔒 CLAIM "${name}" NOW`;
+    doClaimBtn.classList.remove('hidden');
+    claimCodeSectionEl.classList.add('hidden');
+    claimLinkSectionEl.classList.remove('hidden');
+  }
+}
+
+async function openClaimModal() {
+  const raw = (playerInput?.value || '').trim();
+  const name = raw ? setPlayerName(raw) : getPlayerName();
+  syncPlayerUI();
+  setClaimFeedback('');
+  if (linkCodeInputEl) linkCodeInputEl.value = '';
+  claimModalEl.classList.remove('hidden');
+
+  const localOwned = hasClaimToken(name);
+  claimTagNameEl.textContent = name;
+  if (localOwned) {
+    renderClaimState(name, { claimed: true, ownedHere: true });
+  } else {
+    claimStatusPillEl.className = 'claim-status-pill';
+    claimStatusPillEl.textContent = 'CHECKING…';
+    doClaimBtn.classList.add('hidden');
+    claimCodeSectionEl.classList.add('hidden');
+    claimLinkSectionEl.classList.add('hidden');
+  }
+
+  const status = await checkNameStatus(name);
+  if (claimModalEl.classList.contains('hidden')) return;
+  renderClaimState(status.name || name, status);
+}
+
+function closeClaimModal() {
+  claimModalEl?.classList.add('hidden');
+}
+
+claimBtn?.addEventListener('click', openClaimModal);
+closeClaimBtn?.addEventListener('click', closeClaimModal);
+claimModalEl?.addEventListener('click', (e) => {
+  if (e.target === claimModalEl) closeClaimModal();
+});
+
+doClaimBtn?.addEventListener('click', async () => {
+  const name = getPlayerName();
+  doClaimBtn.disabled = true;
+  setClaimFeedback('');
+  const res = await claimPlayerName(name);
+  doClaimBtn.disabled = false;
+  if (res.ok) {
+    syncPlayerUI();
+    renderClaimState(res.name || name, { claimed: true, ownedHere: true });
+    setClaimFeedback('Tag claimed! Save your code to link another phone or PC.', true);
+    fetchAllScores();
+  } else {
+    setClaimFeedback(res.error || 'Could not claim tag', false);
+    const status = await checkNameStatus(name);
+    renderClaimState(status.name || name, status);
+  }
+});
+
+copyCodeBtn?.addEventListener('click', async () => {
+  const code = claimCodeTextEl?.textContent?.trim();
+  if (!code) return;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(code);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = code;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    copyCodeBtn.textContent = 'COPIED ✓';
+    setTimeout(() => { copyCodeBtn.textContent = 'COPY'; }, 1800);
+  } catch {
+    setClaimFeedback('Select the code above and copy it manually.', false);
+  }
+});
+
+linkFormEl?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = getPlayerName();
+  const code = (linkCodeInputEl?.value || '').trim();
+  setClaimFeedback('');
+  const res = await linkPlayerName(name, code);
+  if (res.ok) {
+    syncPlayerUI();
+    renderClaimState(res.name || name, { claimed: true, ownedHere: true });
+    setClaimFeedback('Device linked! This browser is now verified for your tag.', true);
+    fetchAllScores();
+  } else {
+    setClaimFeedback(res.error || 'Link code did not match', false);
+  }
+});
+
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !modalEl.classList.contains('hidden')) {
-    closeScoreboardModal();
+  if (e.key === 'Escape') {
+    if (!modalEl.classList.contains('hidden')) closeScoreboardModal();
+    if (claimModalEl && !claimModalEl.classList.contains('hidden')) closeClaimModal();
   }
 });
 
@@ -937,6 +1125,99 @@ function drawSaucerPreview(ctx, t) {
   ctx.stroke();
 }
 
+function drawTiltPreview(ctx, t) {
+  ctx.clearRect(0, 0, 240, 240);
+
+  // Subtle tilting neon labyrinth frame
+  ctx.save();
+  ctx.translate(120, 100);
+  ctx.rotate(Math.sin(t * 1.4) * 0.06);
+
+  // Board frame
+  ctx.fillStyle = 'rgba(6, 15, 28, 0.86)';
+  ctx.strokeStyle = 'rgba(45, 212, 191, 0.52)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.roundRect(-78, -62, 156, 124, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  // Maze walls
+  ctx.fillStyle = 'rgba(45, 212, 191, 0.24)';
+  ctx.strokeStyle = '#2dd4bf';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(-52, -26, 76, 12, 4);
+  ctx.roundRect(-18, 14, 74, 12, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  // Void hazard pit
+  ctx.fillStyle = '#02040a';
+  ctx.strokeStyle = '#f43f5e';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.arc(46, -24, 13, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Golden Data Shard
+  const pulse = 1 + Math.sin(t * 5) * 0.14;
+  ctx.save();
+  ctx.translate(-46, 32);
+  ctx.rotate(t * 1.8);
+  ctx.fillStyle = '#facc15';
+  ctx.beginPath();
+  ctx.moveTo(0, -9 * pulse);
+  ctx.lineTo(7 * pulse, 0);
+  ctx.lineTo(0, 9 * pulse);
+  ctx.lineTo(-7 * pulse, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Warp Vortex goal
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(48, 38, 13, t * 2, t * 2 + Math.PI * 1.5);
+  ctx.stroke();
+
+  // Rolling plasma marble along S-curve channel
+  const ph = (t * 0.55) % 1;
+  let bx;
+  let by;
+  if (ph < 0.35) {
+    const u = ph / 0.35;
+    bx = -54 + u * 100;
+    by = -44;
+  } else if (ph < 0.65) {
+    const u = (ph - 0.35) / 0.3;
+    bx = 46 - u * 94;
+    by = -44 + u * 42;
+  } else {
+    const u = (ph - 0.65) / 0.35;
+    bx = -48 + u * 96;
+    by = -2 + u * 40;
+  }
+
+  // Soft glow halo (no shadowBlur for crisp 60 FPS)
+  ctx.fillStyle = 'rgba(45, 212, 191, 0.28)';
+  ctx.beginPath();
+  ctx.arc(bx, by, 14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#5eead4';
+  ctx.beginPath();
+  ctx.arc(bx, by, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(bx - 2.5, by - 2.5, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
 function tick(now) {
   const t = now * 0.001;
   drawBg(t);
@@ -950,6 +1231,7 @@ function tick(now) {
     else if (p.type === 'darkmatter') drawDarkMatterPreview(p.ctx, t);
     else if (p.type === 'sling') drawSlingPreview(p.ctx, t);
     else if (p.type === 'saucer') drawSaucerPreview(p.ctx, t);
+    else if (p.type === 'tilt') drawTiltPreview(p.ctx, t);
   }
   requestAnimationFrame(tick);
 }

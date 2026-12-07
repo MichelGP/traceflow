@@ -82,6 +82,17 @@ export const GAMES = [
     scored: true,
     stagePrefix: 'R',
   },
+  {
+    slot: 8,
+    id: 'tilt-core',
+    title: 'Tilt Core',
+    tag: 'GYRO · MAZE',
+    href: '/games/tilt-core/',
+    accent: '#2dd4bf',
+    preview: 'tilt',
+    scored: true,
+    stagePrefix: 'S',
+  },
 ];
 
 export const DESKTOP_GAMES = [

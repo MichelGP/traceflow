@@ -1,9 +1,10 @@
 // Shared persistent player callsign, 1-tap random name generator,
-// and resilient score submission helper with timeout & confirmation feedback.
+// zero-account tag claiming + device link code storage, and resilient score submission.
 
 import { detectDevice, detectPlatform, getSessionId } from './telemetry.js';
 
 const PLAYER_KEY = 'traceflow-arcade:player-name:v1';
+const TOKENS_KEY = 'traceflow-arcade:name-tokens:v1';
 
 const ADJECTIVES = [
   'Neon', 'Orbit', 'Laser', 'Hyper', 'Turbo', 'Pulse',
@@ -44,6 +45,37 @@ export function setPlayerName(name) {
   return clean;
 }
 
+// --- Zero-Account Name Claiming & Device Link Code Helpers ---
+function readTokenMap() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TOKENS_KEY) || '{}');
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+export function getClaimToken(name) {
+  const key = String(name || '').trim().toLowerCase();
+  if (!key) return '';
+  return readTokenMap()[key] || '';
+}
+
+export function setClaimToken(name, token) {
+  const key = String(name || '').trim().toLowerCase();
+  const cleanTok = String(token || '').trim().toUpperCase();
+  if (!key || !cleanTok) return;
+  try {
+    const map = readTokenMap();
+    map[key] = cleanTok;
+    localStorage.setItem(TOKENS_KEY, JSON.stringify(map));
+  } catch { /* ignore */ }
+}
+
+export function hasClaimToken(name) {
+  return Boolean(getClaimToken(name));
+}
+
 export async function fetchWithTimeout(url, options = {}, timeoutMs = 5500) {
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
@@ -51,6 +83,67 @@ export async function fetchWithTimeout(url, options = {}, timeoutMs = 5500) {
     return await fetch(url, { ...options, signal: ctrl ? ctrl.signal : undefined });
   } finally {
     if (timer) clearTimeout(timer);
+  }
+}
+
+export async function checkNameStatus(name) {
+  const clean = String(name || '').trim();
+  if (clean.length < 2) return { name: clean, claimed: false, ownedHere: false };
+  const ownedHere = hasClaimToken(clean);
+  try {
+    const res = await fetchWithTimeout(`/api/names/${encodeURIComponent(clean)}`, { cache: 'no-store' }, 4500);
+    if (res.ok) {
+      const data = await res.json();
+      return { name: data.name || clean, claimed: !!data.claimed, ownedHere: !!data.claimed && ownedHere };
+    }
+  } catch { /* ignore */ }
+  return { name: clean, claimed: ownedHere, ownedHere };
+}
+
+export async function claimPlayerName(name) {
+  const clean = setPlayerName(name);
+  if (clean.length < 2) return { ok: false, error: 'Tag must be at least 2 characters' };
+  const existing = getClaimToken(clean);
+  try {
+    const res = await fetchWithTimeout('/api/names/claim', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: clean, token: existing }),
+    }, 5500);
+    const body = await res.json().catch(() => ({}));
+    if (res.ok) {
+      setPlayerName(body.name || clean);
+      if (body.token) setClaimToken(body.name || clean, body.token);
+      return { ok: true, name: body.name || clean, token: body.token || existing };
+    }
+    return { ok: false, error: body.error || `HTTP ${res.status}` };
+  } catch {
+    return { ok: false, error: 'Server unreachable — try again' };
+  }
+}
+
+export async function linkPlayerName(name, code) {
+  const clean = String(name || '').trim().slice(0, 14);
+  const tok = String(code || '').trim().toUpperCase();
+  if (clean.length < 2 || tok.length < 8) {
+    return { ok: false, error: 'Enter your tag and full TF-XXXX-XXXX-XXXX code' };
+  }
+  try {
+    const res = await fetchWithTimeout('/api/names/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: clean, token: tok }),
+    }, 5500);
+    const body = await res.json().catch(() => ({}));
+    if (res.ok) {
+      const canonical = body.name || clean;
+      setPlayerName(canonical);
+      setClaimToken(canonical, tok);
+      return { ok: true, name: canonical, token: tok };
+    }
+    return { ok: false, error: body.error || 'Code did not match this tag' };
+  } catch {
+    return { ok: false, error: 'Server unreachable — try again' };
   }
 }
 
@@ -84,13 +177,14 @@ export function clearScoreFeedback(formEl) {
   if (pill) pill.classList.add('hidden');
 }
 
-// Unified resilient score submission (local cache + server POST with timeout & UI feedback).
+// Unified resilient score submission (local cache + server POST with claimToken & UI feedback).
 export async function submitGameScore({ game, name, score, sector = 0, localKey, formEl }) {
   const cleanName = setPlayerName(name) || randomPlayerName();
   const safeScore = Math.max(1, Math.min(10_000_000, Math.round(Number(score) || 0)));
   const safeSector = Math.max(0, Math.min(9999, Math.round(Number(sector) || 0)));
+  const claimToken = getClaimToken(cleanName);
 
-  const localEntry = { name: cleanName, score: safeScore, sector: safeSector };
+  const localEntry = { name: cleanName, score: safeScore, sector: safeSector, verified: Boolean(claimToken) };
   let localList = [];
   if (localKey) {
     try {
@@ -112,7 +206,10 @@ export async function submitGameScore({ game, name, score, sector = 0, localKey,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        ...localEntry,
+        name: cleanName,
+        score: safeScore,
+        sector: safeSector,
+        claimToken,
         device: detectDevice(),
         platform: detectPlatform(),
         sessionId: getSessionId(),
@@ -125,7 +222,7 @@ export async function submitGameScore({ game, name, score, sector = 0, localKey,
       if (localKey && serverScores.length) {
         try { localStorage.setItem(localKey, JSON.stringify(serverScores.slice(0, 10))); } catch { /* ignore */ }
       }
-      if (formEl) showScoreFeedback(formEl, `Saved as ${cleanName} ✓`, true);
+      if (formEl) showScoreFeedback(formEl, `Saved as ${cleanName}${claimToken ? ' (verified)' : ''} ✓`, true);
       return { ok: true, scores: serverScores };
     }
     let errMsg = `HTTP ${res.status}`;
@@ -133,6 +230,12 @@ export async function submitGameScore({ game, name, score, sector = 0, localKey,
       const errBody = await res.json();
       if (errBody && errBody.error) errMsg = errBody.error;
     } catch { /* ignore */ }
+    if (res.status === 403 && formEl) {
+      // Name belongs to someone else — let player roll 🎲 or change tag right away!
+      formEl.classList.remove('hidden');
+      showScoreFeedback(formEl, 'Tag is claimed — pick another or link code on /', false);
+      return { ok: false, claimedConflict: true, scores: localList, error: errMsg };
+    }
     if (formEl) showScoreFeedback(formEl, `Saved locally (${errMsg})`, false);
     return { ok: false, scores: localList, error: errMsg };
   } catch {

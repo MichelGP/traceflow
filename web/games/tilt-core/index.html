@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#050811" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Tilt Core — Traceflow Arcade</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="tilt-shell">
+    <header class="hud-bar">
+      <div class="hud-left">
+        <a href="/" class="back-btn" title="Back to Traceflow Arcade" aria-label="Back to Traceflow Arcade">←</a>
+        <div class="hud-stat">
+          <span class="stat-lbl">SECTOR</span>
+          <strong id="hud-level">1/10</strong>
+        </div>
+        <div class="hud-stat">
+          <span class="stat-lbl">SCORE</span>
+          <strong id="hud-score" class="gold">0</strong>
+        </div>
+        <div class="hud-stat">
+          <span class="stat-lbl">CORES</span>
+          <strong id="hud-lives" class="pink">3♥</strong>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <button id="btn-calibrate" class="hud-btn mono" type="button" title="Zero tilt to current hand angle">⌖ Zero</button>
+        <button id="btn-mute" class="hud-btn" type="button" title="Mute / Unmute">🔊</button>
+      </div>
+    </header>
+
+    <main class="stage-wrap">
+      <canvas id="tilt-canvas"></canvas>
+
+      <div id="sensor-pill" class="sensor-pill">GYRO READY · TAP START</div>
+
+      <div id="overlay" class="overlay">
+        <div class="overlay-card">
+          <div id="ov-kicker" class="ov-kicker">TRACEFLOW ARCADE · PHONE GYRO LABYRINTH</div>
+          <h1 id="ov-title">TILT CORE</h1>
+          <p id="ov-desc">Tilt your phone to roll the plasma orb across floating neon mazes! Collect golden Data Shards, trigger Laser Switches, dodge Void Pits, and hit the Warp Goal. <em>(Tap ⌖ Zero anytime to re-center your grip; drag or arrow keys work on desktop.)</em></p>
+
+          <div id="ov-stats" class="ov-stats hidden">
+            <div><span>SCORE</span><strong id="stat-score">0</strong></div>
+            <div><span>SECTOR</span><strong id="stat-sector">1</strong></div>
+            <div><span>SHARDS</span><strong id="stat-shards">0</strong></div>
+          </div>
+
+          <form id="score-form" class="score-form hidden">
+            <input id="score-name" type="text" maxlength="14" placeholder="Your arcade tag…" autocomplete="nickname" required />
+            <button type="submit" class="cta-btn small">Save</button>
+          </form>
+
+          <div id="leaderboard-box" class="leaderboard hidden">
+            <div class="lb-head">TOP LABYRINTH RUNNERS</div>
+            <ol id="leaderboard-list"></ol>
+          </div>
+
+          <button id="btn-start" class="cta-btn" type="button">Enable Gyro &amp; Roll</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="./js/game.js"></script>
+</body>
+</html>

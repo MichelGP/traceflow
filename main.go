@@ -56,6 +56,7 @@ type ScoreEntry struct {
 	Name      string `json:"name"`
 	Score     int    `json:"score"`
 	Sector    int    `json:"sector,omitempty"`
+	Verified  bool   `json:"verified,omitempty"`
 	CreatedAt string `json:"createdAt"`
 }
 
@@ -465,10 +466,14 @@ func NewServer(webFS fs.FS, patchDir, scoreDir string, tel *TelemetryExporter) (
 	if err != nil {
 		return nil, err
 	}
-	return newServerWithStores(webFS, patchStore, scoreStore, tel), nil
+	nameStore, err := NewNameStore(filepath.Join(filepath.Dir(patchDir), "names.json"))
+	if err != nil {
+		return nil, err
+	}
+	return newServerWithStores(webFS, patchStore, scoreStore, nameStore, tel), nil
 }
 
-func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore, tel *TelemetryExporter) http.Handler {
+func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore, names *NameStore, tel *TelemetryExporter) http.Handler {
 	_ = mime.AddExtensionType(".js", "text/javascript; charset=utf-8")
 	_ = mime.AddExtensionType(".mjs", "text/javascript; charset=utf-8")
 	_ = mime.AddExtensionType(".css", "text/css; charset=utf-8")
@@ -593,6 +598,83 @@ func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore, tel
 		writeJSON(w, http.StatusOK, map[string]any{"boards": boards})
 	})
 
+	// Zero-account name claiming API (/api/names/claim, /api/names/verify, /api/names/{name})
+	mux.HandleFunc("/api/names/claim", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		raw, err := io.ReadAll(io.LimitReader(r.Body, maxNameBodyBytes+1))
+		if err != nil || len(raw) > maxNameBodyBytes {
+			writeError(w, http.StatusBadRequest, "invalid claim payload")
+			return
+		}
+		var req struct {
+			Name  string `json:"name"`
+			Token string `json:"token"`
+		}
+		if err := json.Unmarshal(raw, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+		canonical, token, created, err := names.Claim(req.Name, req.Token)
+		if err != nil {
+			code := http.StatusBadRequest
+			if errors.Is(err, errNameClaimed) {
+				code = http.StatusConflict
+			} else if errors.Is(err, errNameCapReached) {
+				code = http.StatusInsufficientStorage
+			}
+			writeError(w, code, err.Error())
+			return
+		}
+		status := http.StatusOK
+		if created {
+			status = http.StatusCreated
+		}
+		writeJSON(w, status, map[string]any{"name": canonical, "token": token, "verified": true})
+	})
+
+	mux.HandleFunc("/api/names/verify", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		raw, err := io.ReadAll(io.LimitReader(r.Body, maxNameBodyBytes+1))
+		if err != nil || len(raw) > maxNameBodyBytes {
+			writeError(w, http.StatusBadRequest, "invalid verify payload")
+			return
+		}
+		var req struct {
+			Name  string `json:"name"`
+			Token string `json:"token"`
+		}
+		if err := json.Unmarshal(raw, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+		canonical, err := names.Verify(req.Name, req.Token)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"name": canonical, "verified": true})
+	})
+
+	mux.HandleFunc("/api/names/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		rawName := strings.TrimPrefix(r.URL.Path, "/api/names/")
+		canonical, claimed := names.Status(rawName)
+		if canonical == "" {
+			writeError(w, http.StatusBadRequest, "invalid player tag")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"name": canonical, "claimed": claimed})
+	})
+
 	// Shared arcade high-score leaderboards (/api/scores/{game})
 	mux.HandleFunc("/api/scores/", func(w http.ResponseWriter, r *http.Request) {
 		game := strings.TrimPrefix(r.URL.Path, "/api/scores/")
@@ -624,14 +706,22 @@ func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore, tel
 
 			var req struct {
 				ScoreEntry
-				Device    string `json:"device"`
-				Platform  string `json:"platform"`
-				SessionID string `json:"sessionId"`
+				ClaimToken string `json:"claimToken"`
+				Device     string `json:"device"`
+				Platform   string `json:"platform"`
+				SessionID  string `json:"sessionId"`
 			}
 			if err := json.Unmarshal(raw, &req); err != nil {
 				writeError(w, http.StatusBadRequest, "invalid JSON payload")
 				return
 			}
+			canonicalName, verified, err := names.CheckScoreAuth(req.Name, req.ClaimToken)
+			if err != nil {
+				writeError(w, http.StatusForbidden, err.Error())
+				return
+			}
+			req.ScoreEntry.Name = canonicalName
+			req.ScoreEntry.Verified = verified
 			updated, err := scores.Add(game, req.ScoreEntry)
 			if err != nil {
 				writeError(w, http.StatusBadRequest, err.Error())
@@ -766,6 +856,10 @@ func main() {
 	if err != nil {
 		log.Fatalf("init score store: %v", err)
 	}
+	nameStore, err := NewNameStore(filepath.Join(filepath.Dir(*dataDir), "names.json"))
+	if err != nil {
+		log.Fatalf("init name store: %v", err)
+	}
 
 	flushInterval := 15 * time.Second
 	if raw := strings.TrimSpace(os.Getenv("TRACEFLOW_SELF_OTLP_INTERVAL")); raw != "" {
@@ -786,7 +880,7 @@ func main() {
 	})
 	defer tel.Close()
 
-	handler := newServerWithStores(webFS, patchStore, scoreStore, tel)
+	handler := newServerWithStores(webFS, patchStore, scoreStore, nameStore, tel)
 
 	srv := &http.Server{
 		Addr:              *addr,
