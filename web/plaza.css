@@ -1,0 +1,245 @@
+:root {
+  --bg: #050811;
+  --tile-bg: rgba(11, 18, 34, 0.78);
+  --tile-open: rgba(10, 16, 30, 0.42);
+  --border: rgba(148, 163, 184, 0.16);
+  --text: #f8fafc;
+  --muted: #94a3b8;
+  --cyan: #38bdf8;
+  --violet: #c084fc;
+  --font: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+.bg-stars {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.arcade-shell {
+  position: relative;
+  z-index: 1;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding:
+    calc(14px + env(safe-area-inset-top, 0px))
+    calc(12px + env(safe-area-inset-right, 0px))
+    calc(12px + env(safe-area-inset-bottom, 0px))
+    calc(12px + env(safe-area-inset-left, 0px));
+  gap: 12px;
+}
+
+.arcade-header {
+  width: 100%;
+  max-width: 640px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 4px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-orb {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 32%, #ffffff 0%, #38bdf8 40%, #c084fc 100%);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.75), 0 0 36px rgba(192, 132, 252, 0.35);
+  flex-shrink: 0;
+}
+
+.brand h1 {
+  margin: 0;
+  font-size: clamp(16px, 4.5vw, 22px);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  line-height: 1.1;
+}
+
+.subtitle {
+  margin: 3px 0 0;
+  font-family: var(--mono);
+  font-size: clamp(9px, 2.5vw, 11px);
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.grid-stage {
+  width: 100%;
+  max-width: 640px;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* True 4x4 Pad Grid — fits cleanly on portrait phones AND desktop */
+.arcade-grid {
+  width: 100%;
+  max-width: min(94vw, 620px, calc(100dvh - 140px));
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(7px, 2vw, 14px);
+}
+
+.slot {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: clamp(12px, 3vw, 18px);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  text-decoration: none;
+  color: var(--text);
+  transition: transform 0.14s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.slot-num {
+  position: absolute;
+  top: clamp(5px, 1.4vw, 9px);
+  left: clamp(6px, 1.6vw, 10px);
+  font-family: var(--mono);
+  font-size: clamp(8px, 2.2vw, 10px);
+  font-weight: 700;
+  color: rgba(148, 163, 184, 0.52);
+  z-index: 3;
+  pointer-events: none;
+}
+
+/* Active Playable Game Pad */
+.slot.game {
+  background: var(--tile-bg);
+  border: 1px solid color-mix(in srgb, var(--accent, #38bdf8) 46%, transparent);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 0 22px color-mix(in srgb, var(--accent, #38bdf8) 18%, transparent);
+  cursor: pointer;
+}
+
+.slot.game:hover {
+  transform: translateY(-2px) scale(1.02);
+  border-color: var(--accent, #38bdf8);
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.55),
+    0 0 28px color-mix(in srgb, var(--accent, #38bdf8) 38%, transparent);
+}
+
+.slot.game:active {
+  transform: scale(0.96);
+}
+
+.slot.game .slot-num {
+  color: var(--accent, #38bdf8);
+}
+
+.slot-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.slot-meta {
+  position: relative;
+  z-index: 2;
+  padding: clamp(5px, 1.6vw, 10px);
+  background: linear-gradient(180deg, transparent 0%, rgba(5, 8, 17, 0.88) 55%, rgba(5, 8, 17, 0.96) 100%);
+  text-align: center;
+}
+
+.slot-title {
+  font-size: clamp(10px, 2.7vw, 13px);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #f8fafc;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slot-tag {
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: clamp(7px, 1.8vw, 9px);
+  letter-spacing: 0.06em;
+  color: var(--accent, #38bdf8);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Open Future Game Slot */
+.slot.open {
+  background: var(--tile-open);
+  border: 1px dashed rgba(148, 163, 184, 0.18);
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+}
+
+.slot-plus {
+  font-size: clamp(14px, 3.6vw, 20px);
+  font-weight: 300;
+  color: rgba(148, 163, 184, 0.22);
+  line-height: 1;
+}
+
+.slot-open-lbl {
+  margin-top: 4px;
+  font-family: var(--mono);
+  font-size: clamp(7px, 1.8vw, 9px);
+  letter-spacing: 0.08em;
+  color: rgba(148, 163, 184, 0.26);
+}
+
+.arcade-footer {
+  width: 100%;
+  max-width: 640px;
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: rgba(148, 163, 184, 0.55);
+  padding: 0 4px;
+}
+
+@media (max-width: 420px) {
+  .slot-open-lbl {
+    display: none;
+  }
+}

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#050811" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Core Breaker — Traceflow Arcade</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="game-shell">
+    <!-- Compact Neon Top HUD -->
+    <header class="hud-bar">
+      <div class="hud-left">
+        <a href="/" class="back-btn" title="Back to Traceflow Arcade" aria-label="Back to Traceflow Arcade">←</a>
+        <div class="hud-stat">
+          <span class="stat-lbl">SECTOR</span>
+          <strong id="hud-sector">1/8</strong>
+        </div>
+        <div class="hud-stat">
+          <span class="stat-lbl">SCORE</span>
+          <strong id="hud-score">0</strong>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div id="hud-shields" class="shields" aria-label="Shields remaining"></div>
+        <div id="hud-combo" class="combo-pill hidden">×2</div>
+      </div>
+
+      <div class="hud-right">
+        <button id="btn-pause" class="hud-btn" type="button" title="Pause (P)">❚❚</button>
+        <button id="btn-mute" class="hud-btn" type="button" title="Mute / Unmute (M)">🔊</button>
+      </div>
+    </header>
+
+    <!-- Active Power-up Bar -->
+    <div id="powerup-strip" class="powerup-strip" aria-live="polite"></div>
+
+    <!-- Main Full-Screen Circular Arena -->
+    <main class="arena-wrap">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Start / Sector / Pause / Game Over Overlay -->
+      <div id="overlay" class="overlay">
+        <div class="overlay-card">
+          <div id="ov-kicker" class="ov-kicker">TRACEFLOW ARCADE · SLOT 02</div>
+          <h1 id="ov-title">CORE BREAKER</h1>
+          <p id="ov-desc">360° Orbital Arkanoid. Orbit the rim, shatter rotating neon rings, and catch drifting power-ups.</p>
+
+          <div id="ov-stats" class="ov-stats hidden">
+            <div><span>SCORE</span><strong id="stat-final-score">0</strong></div>
+            <div><span>SECTOR</span><strong id="stat-final-sector">1</strong></div>
+            <div><span>BEST COMBO</span><strong id="stat-final-combo">×1</strong></div>
+          </div>
+
+          <!-- High Score Entry (shown on Game Over / Victory) -->
+          <form id="score-form" class="score-form hidden">
+            <input id="score-name" type="text" maxlength="14" placeholder="Your arcade tag…" autocomplete="nickname" required />
+            <button type="submit" class="cta-btn small">Save</button>
+          </form>
+
+          <div id="leaderboard-box" class="leaderboard hidden">
+            <div class="lb-head">TOP SCORES</div>
+            <ol id="leaderboard-list"></ol>
+          </div>
+
+          <div class="ov-actions">
+            <button id="btn-start" class="cta-btn" type="button">Launch Sector 1</button>
+            <button id="btn-restart" class="ghost-btn hidden" type="button">Restart Run</button>
+          </div>
+          <div class="ov-controls-hint">Phone: slide bottom dial or ring · Tap to launch · Desktop: mouse or A/D</div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Phone-First One-Thumb Orbital Track (never blocks the arena!) -->
+    <footer id="thumb-pad" class="thumb-pad" aria-label="Orbital Paddle Touch Control">
+      <div class="thumb-rail">
+        <span class="thumb-arrows">◀</span>
+        <span id="thumb-hint" class="thumb-label">SLIDE TO ORBIT · TAP TO LAUNCH</span>
+        <span class="thumb-arrows">▶</span>
+      </div>
+      <div id="thumb-indicator" class="thumb-indicator"></div>
+    </footer>
+  </div>
+
+  <script type="module" src="./js/game.js"></script>
+</body>
+</html>

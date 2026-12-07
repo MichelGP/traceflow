@@ -807,12 +807,12 @@ export class OrbitalWorld {
   }
 
   // Hit-testing in world coordinates for interactive selection/deletion.
-  hitTest(wx, wy) {
+  hitTest(wx, wy, touchPad = 0) {
     // Check point-like elements first (reverse order = top-most)
     for (let i = this.elements.length - 1; i >= 0; i--) {
       const el = this.elements[i];
       if (el.type === 'bar') continue;
-      const r = (el.radius || 22) + 10;
+      const r = (el.radius || 22) + 10 + touchPad;
       if (dist(wx, wy, el.x, el.y) <= r) {
         return { element: el, part: 'body' };
       }
@@ -820,7 +820,7 @@ export class OrbitalWorld {
       if (el.type === 'emitter') {
         const hx = el.x + Math.cos(el.angle) * 44;
         const hy = el.y + Math.sin(el.angle) * 44;
-        if (dist(wx, wy, hx, hy) <= 14) {
+        if (dist(wx, wy, hx, hy) <= 14 + touchPad) {
           return { element: el, part: 'handle' };
         }
       }
@@ -828,7 +828,7 @@ export class OrbitalWorld {
       if (el.type === 'portal' && el.exitAngle !== null && el.exitAngle !== undefined) {
         const hx = el.x + Math.cos(el.exitAngle) * 38;
         const hy = el.y + Math.sin(el.exitAngle) * 38;
-        if (dist(wx, wy, hx, hy) <= 14) {
+        if (dist(wx, wy, hx, hy) <= 14 + touchPad) {
           return { element: el, part: 'handle' };
         }
       }
@@ -838,10 +838,10 @@ export class OrbitalWorld {
     for (let i = this.elements.length - 1; i >= 0; i--) {
       const el = this.elements[i];
       if (el.type !== 'bar') continue;
-      if (dist(wx, wy, el.x1, el.y1) <= 14) return { element: el, part: 'p1' };
-      if (dist(wx, wy, el.x2, el.y2) <= 14) return { element: el, part: 'p2' };
+      if (dist(wx, wy, el.x1, el.y1) <= 14 + touchPad) return { element: el, part: 'p1' };
+      if (dist(wx, wy, el.x2, el.y2) <= 14 + touchPad) return { element: el, part: 'p2' };
       const seg = pointToSegment(wx, wy, el.x1, el.y1, el.x2, el.y2);
-      if (seg.dist <= 13) return { element: el, part: 'body' };
+      if (seg.dist <= 13 + touchPad) return { element: el, part: 'body' };
     }
 
     return null;

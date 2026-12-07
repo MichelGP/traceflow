@@ -105,6 +105,10 @@ class OrbitalApp {
       btnPaths: document.getElementById('btn-paths'),
       btnRecord: document.getElementById('btn-record'),
       btnMute: document.getElementById('btn-mute'),
+      btnDrawer: document.getElementById('btn-drawer'),
+      btnDrawerClose: document.getElementById('btn-drawer-close'),
+      sidebarDrawer: document.getElementById('sidebar-drawer'),
+      drawerBackdrop: document.getElementById('drawer-backdrop'),
       btnClearStage: document.getElementById('btn-clear-stage'),
       audioBanner: document.getElementById('audio-banner'),
       puzzleHud: document.getElementById('puzzle-hud'),
@@ -186,11 +190,17 @@ class OrbitalApp {
   _bindEvents() {
     window.addEventListener('resize', () => this.renderer.resize());
 
-    // Seamless audio unlock on first user interaction
+    // Seamless audio unlock on first user interaction (including iOS touchstart)
     const unlock = () => this._unlockAudio();
+    window.addEventListener('touchstart', unlock, { passive: true });
     window.addEventListener('pointerdown', unlock, { passive: true });
     window.addEventListener('keydown', unlock, { passive: true });
     this.dom.audioBanner.addEventListener('click', () => this._unlockAudio());
+
+    // Mobile controls drawer
+    this.dom.btnDrawer?.addEventListener('click', () => this._setDrawerOpen(true));
+    this.dom.btnDrawerClose?.addEventListener('click', () => this._setDrawerOpen(false));
+    this.dom.drawerBackdrop?.addEventListener('click', () => this._setDrawerOpen(false));
 
     // Mode switching
     this.dom.modeSandbox.addEventListener('click', () => this.setMode('sandbox'));
@@ -628,9 +638,10 @@ class OrbitalApp {
     const pt = this.renderer.screenToWorld(e.clientX, e.clientY);
     const wx = clamp(pt.x, 12, WORLD_W - 12);
     const wy = clamp(pt.y, 12, WORLD_H - 12);
+    const touchPad = e.pointerType === 'touch' ? 14 : 0;
 
     if (this.tool === 'erase') {
-      const hit = this.world.hitTest(wx, wy);
+      const hit = this.world.hitTest(wx, wy, touchPad);
       if (hit && !hit.element.locked) {
         this._deleteElement(hit.element.id);
       }
@@ -638,7 +649,7 @@ class OrbitalApp {
     }
 
     if (this.tool === 'select') {
-      const hit = this.world.hitTest(wx, wy);
+      const hit = this.world.hitTest(wx, wy, touchPad);
       if (!hit) {
         this.selectedId = null;
         this._renderInspector();
@@ -1099,7 +1110,10 @@ class OrbitalApp {
           <div class="list-card-sub">${preset.subtitle}</div>
         </div>
       `;
-      card.addEventListener('click', () => this.loadPreset(preset.id));
+      card.addEventListener('click', () => {
+        this.loadPreset(preset.id);
+        this._setDrawerOpen(false);
+      });
       this.dom.presetList.appendChild(card);
     }
   }
@@ -1155,7 +1169,10 @@ class OrbitalApp {
         </div>
         ${solved ? '<span class="check-badge">✓</span>' : ''}
       `;
-      card.addEventListener('click', () => this.loadPuzzle(idx));
+      card.addEventListener('click', () => {
+        this.loadPuzzle(idx);
+        this._setDrawerOpen(false);
+      });
       this.dom.puzzleList.appendChild(card);
     });
   }
@@ -1216,6 +1233,12 @@ class OrbitalApp {
 
   _updatePuzzleProgressUI() {
     this.dom.puzzleProgressPill.textContent = `${this.solvedPuzzles.size}/${PUZZLES.length}`;
+  }
+
+  _setDrawerOpen(open) {
+    if (!this.dom.sidebarDrawer) return;
+    this.dom.sidebarDrawer.classList.toggle('open', !!open);
+    this.dom.drawerBackdrop?.classList.toggle('hidden', !open);
   }
 
   showToast(msg) {

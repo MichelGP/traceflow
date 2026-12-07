@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#050811" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Orbital Synth — Traceflow Arcade</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <a href="/" class="back-btn" title="Back to Traceflow Arcade" aria-label="Back to Traceflow Arcade">←</a>
+        <span class="brand-orb" aria-hidden="true"></span>
+        <div>
+          <h1>ORBITAL SYNTH</h1>
+          <span class="brand-sub">Gravity Music Sandbox</span>
+        </div>
+      </div>
+
+      <nav class="mode-switch" aria-label="Game Mode">
+        <button id="mode-sandbox" class="mode-btn active" type="button">Sandbox</button>
+        <button id="mode-puzzle" class="mode-btn" type="button">
+          Harmony Puzzles <span id="puzzle-progress-pill" class="pill">0/8</span>
+        </button>
+      </nav>
+
+      <div class="transport">
+        <button id="btn-play" class="icon-btn primary" type="button" title="Play / Pause (Space)">
+          <span id="play-icon">❚❚</span>
+          <span id="play-label">Pause</span>
+        </button>
+        <button id="btn-clear-orbs" class="icon-btn" type="button" title="Clear Orbs (C)">Clear Orbs</button>
+        <button id="btn-undo" class="icon-btn" type="button" title="Undo (Ctrl+Z)">↶</button>
+        <button id="btn-redo" class="icon-btn" type="button" title="Redo (Ctrl+Y)">↷</button>
+        <button id="btn-paths" class="icon-btn active" type="button" title="Toggle Trajectory Preview (T)">Paths</button>
+        <button id="btn-record" class="icon-btn rec-btn" type="button" title="Record Stereo WAV">● Rec WAV</button>
+        <button id="btn-mute" class="icon-btn" type="button" title="Mute / Unmute (M)">🔊</button>
+        <button id="btn-drawer" class="icon-btn mobile-only" type="button" title="Open Synth &amp; Presets">⚙</button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <!-- Left Tool Dock -->
+      <aside class="tool-dock" aria-label="Creation Tools">
+        <button class="tool-btn active" data-tool="select" title="Select / Drag (1)">
+          <span class="tool-icon">✦</span>
+          <span class="tool-name">Select</span>
+          <span class="tool-key">1</span>
+        </button>
+        <button class="tool-btn" data-tool="bar" title="Draw Musical Bar (2)">
+          <span class="tool-icon">╱</span>
+          <span class="tool-name">Bar</span>
+          <span class="tool-badge" data-budget="bar"></span>
+          <span class="tool-key">2</span>
+        </button>
+        <button class="tool-btn" data-tool="well" title="Place Gravity Well (3)">
+          <span class="tool-icon">⊕</span>
+          <span class="tool-name">Well</span>
+          <span class="tool-badge" data-budget="well"></span>
+          <span class="tool-key">3</span>
+        </button>
+        <button class="tool-btn" data-tool="repulsor" title="Place Repulsor (4)">
+          <span class="tool-icon">⊖</span>
+          <span class="tool-name">Repulse</span>
+          <span class="tool-badge" data-budget="repulsor"></span>
+          <span class="tool-key">4</span>
+        </button>
+        <button class="tool-btn" data-tool="emitter" title="Place &amp; Aim Emitter (5)">
+          <span class="tool-icon">◎</span>
+          <span class="tool-name">Emitter</span>
+          <span class="tool-badge" data-budget="emitter"></span>
+          <span class="tool-key">5</span>
+        </button>
+        <button class="tool-btn" data-tool="portal" title="Place Linked Wormhole Pair (6)">
+          <span class="tool-icon">◌</span>
+          <span class="tool-name">Portal</span>
+          <span class="tool-badge" data-budget="portal"></span>
+          <span class="tool-key">6</span>
+        </button>
+        <button class="tool-btn" data-tool="splitter" title="Place Prism Splitter (7)">
+          <span class="tool-icon">◈</span>
+          <span class="tool-name">Prism</span>
+          <span class="tool-badge" data-budget="splitter"></span>
+          <span class="tool-key">7</span>
+        </button>
+        <button class="tool-btn" data-tool="drum" title="Place Cosmic Drum Bumper (8)">
+          <span class="tool-icon">◉</span>
+          <span class="tool-name">Drum</span>
+          <span class="tool-badge" data-budget="drum"></span>
+          <span class="tool-key">8</span>
+        </button>
+        <button class="tool-btn danger" data-tool="erase" title="Erase Element (9 or Right-Click)">
+          <span class="tool-icon">✕</span>
+          <span class="tool-name">Erase</span>
+          <span class="tool-key">9</span>
+        </button>
+
+        <div class="dock-spacer"></div>
+        <button id="btn-clear-stage" class="tool-btn subtle" type="button" title="Clear Stage">
+          <span class="tool-icon">⌫</span>
+          <span class="tool-name">Clear</span>
+        </button>
+      </aside>
+
+      <!-- Canvas Stage -->
+      <main class="stage-wrap">
+        <canvas id="stage-canvas"></canvas>
+
+        <!-- Audio Unlock Prompt -->
+        <button id="audio-banner" class="audio-banner" type="button">
+          <span class="pulse-dot"></span>
+          Click anywhere or press Space to enable Web Audio synth
+        </button>
+
+        <!-- Puzzle HUD Overlay -->
+        <section id="puzzle-hud" class="puzzle-hud hidden" aria-live="polite">
+          <div class="puzzle-hud-top">
+            <button id="btn-puzzle-prev" class="mini-btn" type="button" title="Previous Puzzle">◀</button>
+            <div class="puzzle-meta">
+              <span id="puzzle-level-tag" class="puzzle-tag">LEVEL 1 / 8</span>
+              <strong id="puzzle-title">First Bounce</strong>
+            </div>
+            <button id="btn-puzzle-next" class="mini-btn" type="button" title="Next Puzzle">▶</button>
+            <button id="btn-puzzle-reset" class="mini-btn" type="button" title="Reset Level">↺ Reset</button>
+          </div>
+          <p id="puzzle-hint" class="puzzle-hint"></p>
+        </section>
+
+        <!-- Puzzle Victory Banner -->
+        <div id="victory-banner" class="victory-banner hidden" role="status">
+          <div class="victory-title">★ Harmony Complete!</div>
+          <p id="victory-sub">Every chime resonated in sequence.</p>
+          <div class="victory-actions">
+            <button id="btn-victory-replay" class="icon-btn" type="button">Replay</button>
+            <button id="btn-victory-next" class="icon-btn primary" type="button">Next Puzzle →</button>
+          </div>
+        </div>
+
+        <!-- Bottom Status & Toast -->
+        <div class="stage-footer">
+          <span id="tool-tip" class="stage-hint">Drag elements to sculpt trajectories · Right-click to delete · Draw bars to create harmonic notes</span>
+          <span id="orb-counter" class="orb-counter">0 orbs</span>
+        </div>
+        <div id="toast" class="toast hidden" role="status"></div>
+      </main>
+
+      <!-- Right Sidebar (Slide-over Drawer on Mobile) -->
+      <div id="drawer-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+      <aside id="sidebar-drawer" class="sidebar">
+        <div class="drawer-mobile-bar mobile-only">
+          <strong>Synth · Presets · Inspector</strong>
+          <button id="btn-drawer-close" class="mini-btn" type="button">✕ Done</button>
+        </div>
+        <!-- Musical Engine Panel -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2>Synth &amp; Physics</h2>
+            <span id="sync-badge" class="sync-badge">Checking…</span>
+          </div>
+
+          <div class="control-row">
+            <label for="ctrl-bpm">Tempo <strong id="val-bpm">118 BPM</strong></label>
+            <input id="ctrl-bpm" type="range" min="60" max="180" step="1" value="118" />
+          </div>
+
+          <div class="control-grid-2">
+            <div class="control-col">
+              <label for="ctrl-scale">Scale</label>
+              <select id="ctrl-scale"></select>
+            </div>
+            <div class="control-col">
+              <label for="ctrl-root">Root Key</label>
+              <select id="ctrl-root"></select>
+            </div>
+          </div>
+
+          <div class="control-col">
+            <label>Draw Bar Voice</label>
+            <div id="instrument-picker" class="instrument-picker"></div>
+          </div>
+
+          <div class="control-row">
+            <label for="ctrl-gravity">World Gravity <strong id="val-gravity">185</strong></label>
+            <input id="ctrl-gravity" type="range" min="0" max="420" step="5" value="185" />
+          </div>
+
+          <label class="checkbox-row">
+            <input id="ctrl-walls" type="checkbox" />
+            <span>Bounce off arena walls</span>
+          </label>
+
+          <div class="fx-grid">
+            <div class="control-row compact">
+              <label for="ctrl-vol">Vol</label>
+              <input id="ctrl-vol" type="range" min="0" max="100" value="78" />
+            </div>
+            <div class="control-row compact">
+              <label for="ctrl-delay">Delay</label>
+              <input id="ctrl-delay" type="range" min="0" max="80" value="28" />
+            </div>
+            <div class="control-row compact">
+              <label for="ctrl-reverb">Reverb</label>
+              <input id="ctrl-reverb" type="range" min="0" max="80" value="26" />
+            </div>
+          </div>
+        </section>
+
+        <!-- Contextual Element Inspector -->
+        <section id="inspector-panel" class="panel hidden">
+          <div class="panel-header">
+            <h2 id="inspector-title">Selected</h2>
+            <button id="btn-delete-selected" class="mini-btn danger" type="button">Delete</button>
+          </div>
+          <div id="inspector-body" class="inspector-body"></div>
+        </section>
+
+        <!-- Sandbox Library (Presets + Saved Patches) -->
+        <section id="sandbox-library" class="panel flex-panel">
+          <div class="panel-header">
+            <h2>Presets</h2>
+          </div>
+          <div id="preset-list" class="item-list"></div>
+
+          <div class="panel-header spaced">
+            <h2>Saved Patches</h2>
+          </div>
+          <form id="save-patch-form" class="save-form">
+            <input id="patch-name-input" type="text" maxlength="60" placeholder="Name your contraption…" required />
+            <button class="icon-btn primary" type="submit">Save</button>
+          </form>
+          <div id="saved-list" class="item-list"></div>
+        </section>
+
+        <!-- Puzzle Selector List -->
+        <section id="puzzle-library" class="panel flex-panel hidden">
+          <div class="panel-header">
+            <h2>Harmony Puzzles</h2>
+          </div>
+          <div id="puzzle-list" class="item-list"></div>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

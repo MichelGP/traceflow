@@ -67,7 +67,7 @@ export function barLengthToDegree(length) {
 }
 
 // Static worklet file path (CSP-safe: no blob: script needed).
-const RECORDER_WORKLET_URL = '/js/tap-worklet.js';
+const RECORDER_WORKLET_URL = './js/tap-worklet.js';
 
 function encodeWav(leftChunks, rightChunks, sampleRate) {
   let totalFrames = 0;
@@ -157,6 +157,16 @@ export class SynthEngine {
     }
     if (this.ctx.state === 'suspended') {
       await this.ctx.resume();
+    }
+    // iOS Safari unlock nudge (silent 1-frame buffer)
+    try {
+      const buf = this.ctx.createBuffer(1, 1, 22050);
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(this.ctx.destination);
+      src.start(0);
+    } catch {
+      // Ignore if already unlocked
     }
   }
 
