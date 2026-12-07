@@ -4,6 +4,7 @@
 
 import { DarkMatterAudio } from './audio.js';
 import { trackEvent } from '../../../js/telemetry.js';
+import { wireScoreForm } from '../../../js/player.js';
 
 const WORLD_W = 560;
 const WORLD_H = 740;
@@ -62,6 +63,7 @@ class DarkMatterGame {
     this.acc = 0;
 
     this._cacheDom();
+    wireScoreForm(this.dom.scoreForm, this.dom.scoreName);
     this._bindEvents();
     this._resize();
     this._renderShields();

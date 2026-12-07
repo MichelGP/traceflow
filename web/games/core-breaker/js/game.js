@@ -5,6 +5,7 @@
 import { ArcadeAudio } from './audio.js';
 import { SECTORS } from './levels.js';
 import { trackEvent } from '../../../js/telemetry.js';
+import { wireScoreForm } from '../../../js/player.js';
 
 const LOGICAL = 660;
 const CX = LOGICAL / 2;
@@ -91,6 +92,7 @@ class CoreBreakerGame {
     this.stars = this._genStars(95);
 
     this._cacheDom();
+    wireScoreForm(this.dom.scoreForm, this.dom.scoreName);
     this._bindEvents();
     this._resize();
     this._loadSector(0, false);

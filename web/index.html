@@ -18,8 +18,34 @@
         <span class="brand-orb" aria-hidden="true"></span>
         <div>
           <h1>TRACEFLOW ARCADE</h1>
-          <p id="slot-summary" class="subtitle">2 / 16 SLOTS LIVE · TAP A PAD TO PLAY</p>
+          <p id="slot-summary" class="subtitle">8 / 16 SLOTS LIVE · TAP A PAD TO PLAY</p>
         </div>
+      </div>
+
+      <div class="arcade-bar" aria-label="Player profile and global scoreboard">
+        <div class="player-pill">
+          <span class="pill-lbl">TAG</span>
+          <input
+            id="player-name-input"
+            type="text"
+            maxlength="14"
+            placeholder="Arcade tag…"
+            autocomplete="nickname"
+            aria-label="Your arcade player tag"
+          />
+          <button
+            id="btn-player-dice"
+            class="icon-btn"
+            type="button"
+            title="Roll random arcade name"
+            aria-label="Roll random arcade name"
+          >🎲</button>
+        </div>
+
+        <button id="btn-open-scores" class="scores-btn" type="button">
+          <span aria-hidden="true">🏆</span>
+          <span>SCORES</span>
+        </button>
       </div>
     </header>
 
@@ -31,6 +57,31 @@
       <span>traceflow.nl</span>
       <span>100% browser · touch &amp; desktop</span>
     </footer>
+  </div>
+
+  <!-- Persistent Global Scoreboard Modal -->
+  <div id="scoreboard-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="sb-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 id="sb-title">🏆 ARCADE SCOREBOARD</h2>
+          <p id="sb-sub" class="modal-sub">PERSISTENT GLOBAL HIGH SCORES</p>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-refresh-scores" class="icon-btn" type="button" title="Refresh scores" aria-label="Refresh scores">↻</button>
+          <button id="btn-close-scores" class="icon-btn" type="button" title="Close scoreboard" aria-label="Close scoreboard">✕</button>
+        </div>
+      </div>
+
+      <div id="sb-tabs" class="sb-tabs" role="tablist" aria-label="Game leaderboards"></div>
+
+      <div id="sb-body" class="sb-body" role="tabpanel"></div>
+
+      <div class="modal-foot">
+        <span id="sb-status" class="sb-status">SYNCING…</span>
+        <span id="sb-player-badge" class="sb-player-badge"></span>
+      </div>
+    </div>
   </div>
 
   <script type="module" src="./js/plaza.js"></script>

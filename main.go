@@ -323,7 +323,7 @@ func (s *ScoreStore) Add(game string, entry ScoreEntry) ([]ScoreEntry, error) {
 	if entry.Score <= 0 || entry.Score > 10_000_000 {
 		return nil, errors.New("score out of valid range")
 	}
-	if entry.Sector < 0 || entry.Sector > 99 {
+	if entry.Sector < 0 || entry.Sector > 9999 {
 		return nil, errors.New("sector out of valid range")
 	}
 	entry.CreatedAt = time.Now().UTC().Format(time.RFC3339Nano)
@@ -362,6 +362,35 @@ func (s *ScoreStore) Add(game string, entry ScoreEntry) ([]ScoreEntry, error) {
 		return nil, err
 	}
 	return list, nil
+}
+
+func (s *ScoreStore) ListAll() (map[string][]ScoreEntry, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return nil, err
+	}
+	boards := make(map[string][]ScoreEntry)
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		slug := strings.TrimSuffix(entry.Name(), ".json")
+		if !validIDRe.MatchString(slug) {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(s.dir, entry.Name()))
+		if err != nil {
+			continue
+		}
+		var list []ScoreEntry
+		if json.Unmarshal(raw, &list) == nil {
+			boards[slug] = list
+		}
+	}
+	return boards, nil
 }
 
 func (s *ScoreStore) TotalEntries() int {
@@ -531,6 +560,20 @@ func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore, tel
 		default:
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
+	})
+
+	// Aggregate persistent arcade scoreboard (GET /api/scores)
+	mux.HandleFunc("/api/scores", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		boards, err := scores.ListAll()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to load scoreboard")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"boards": boards})
 	})
 
 	// Shared arcade high-score leaderboards (/api/scores/{game})

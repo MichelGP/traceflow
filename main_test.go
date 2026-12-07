@@ -54,8 +54,9 @@ func TestHealthAndEmbeddedArcadeAssets(t *testing.T) {
 		// 4x4 Arcade launcher
 		{"/", "TRACEFLOW ARCADE"},
 		{"/plaza.css", ".arcade-grid"},
-		{"/js/games.js", "dark-matter"},
-		{"/js/plaza.js", "drawDarkMatterPreview"},
+		{"/js/games.js", "neon-sling"},
+		{"/js/player.js", "randomPlayerName"},
+		{"/js/plaza.js", "drawSlingPreview"},
 		{"/js/telemetry.js", "trackEvent"},
 		// Slot 01: Orbital Synth
 		{"/games/orbital-synth/", "ORBITAL SYNTH"},
@@ -95,6 +96,20 @@ func TestHealthAndEmbeddedArcadeAssets(t *testing.T) {
 		{"/games/dark-matter/styles.css", ".pulse-btn"},
 		{"/games/dark-matter/js/game.js", "DarkMatterGame"},
 		{"/games/dark-matter/js/audio.js", "DarkMatterAudio"},
+		// Slot 07: Fracture Lab
+		{"/games/fracture-lab/", "Fracture Lab"},
+		{"/games/fracture-lab/styles.css", ".lab-shell"},
+		{"/games/fracture-lab/js/audio.js", "LabAudio"},
+		{"/games/fracture-lab/js/MaterialRegistry.js", "MaterialRegistry"},
+		{"/games/fracture-lab/js/PhysicsEngine.js", "PhysicsEngine"},
+		{"/games/fracture-lab/js/ToolController.js", "ToolController"},
+		{"/games/fracture-lab/js/LevelManager.js", "LevelManager"},
+		{"/games/fracture-lab/js/MobileUI.js", "MobileUI"},
+		// Slot 08: Neon Sling
+		{"/games/neon-sling/", "Neon Sling"},
+		{"/games/neon-sling/styles.css", ".sling-shell"},
+		{"/games/neon-sling/js/audio.js", "SlingAudio"},
+		{"/games/neon-sling/js/game.js", "NeonSlingGame"},
 	}
 
 	for _, tc := range staticPaths {
@@ -229,6 +244,22 @@ func TestScoresLeaderboardAndValidation(t *testing.T) {
 	}
 	if resp.Scores[0].Score != 12000 || resp.Scores[9].Score != 3000 {
 		t.Fatalf("unexpected score order: top=%d bottom=%d", resp.Scores[0].Score, resp.Scores[9].Score)
+	}
+
+	// Global scoreboard endpoint aggregates all game boards
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/scores", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get all scores status = %d", rec.Code)
+	}
+	var allResp struct {
+		Boards map[string][]ScoreEntry `json:"boards"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &allResp); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(allResp.Boards["core-breaker"]); got != maxScoresPerGame {
+		t.Fatalf("global board core-breaker len = %d, want %d", got, maxScoresPerGame)
 	}
 
 	// Invalid slug / bad score / missing name rejected

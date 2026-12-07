@@ -13,6 +13,7 @@ export const GAMES = [
     href: '/games/orbital-synth/',
     accent: '#38bdf8',
     preview: 'orbital',
+    scored: false,
   },
   {
     slot: 2,
@@ -22,6 +23,8 @@ export const GAMES = [
     href: '/games/core-breaker/',
     accent: '#f472b6',
     preview: 'breaker',
+    scored: true,
+    stagePrefix: 'SEC ',
   },
   {
     slot: 3,
@@ -31,6 +34,8 @@ export const GAMES = [
     href: '/games/neon-bastion/',
     accent: '#a78bfa',
     preview: 'bastion',
+    scored: true,
+    stagePrefix: 'W',
   },
   {
     slot: 4,
@@ -40,6 +45,8 @@ export const GAMES = [
     href: '/games/pulse-snake/',
     accent: '#34d399',
     preview: 'snake',
+    scored: true,
+    stagePrefix: 'LV ',
   },
   {
     slot: 5,
@@ -49,6 +56,8 @@ export const GAMES = [
     href: '/games/out-of-the-box/',
     accent: '#fbbf24',
     preview: 'catbox',
+    scored: true,
+    stagePrefix: 'W',
   },
   {
     slot: 6,
@@ -58,5 +67,29 @@ export const GAMES = [
     href: '/games/dark-matter/',
     accent: '#8b5cf6',
     preview: 'darkmatter',
+    scored: true,
+    stagePrefix: 'Z',
+  },
+  {
+    slot: 7,
+    id: 'fracture-lab',
+    title: 'Fracture Lab',
+    tag: 'MULTI-PHYSICS',
+    href: '/games/fracture-lab/',
+    accent: '#fb923c',
+    preview: 'fracture',
+    scored: true,
+    stagePrefix: 'LV ',
+  },
+  {
+    slot: 8,
+    id: 'neon-sling',
+    title: 'Neon Sling',
+    tag: 'GRAPPLE RUN',
+    href: '/games/neon-sling/',
+    accent: '#22d3ee',
+    preview: 'sling',
+    scored: true,
+    stagePrefix: 'G',
   },
 ];

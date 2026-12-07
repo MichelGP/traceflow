@@ -3,6 +3,7 @@
 import { BastionAudio } from './audio.js';
 import { COLS, ROWS, CELL, WORLD_W, WORLD_H, PATH_CELLS, TOWER_DEFS, ENEMY_DEFS, buildWaveQueue } from './waves.js';
 import { trackEvent } from '../../../js/telemetry.js';
+import { wireScoreForm } from '../../../js/player.js';
 
 const LOCAL_SCORES_KEY = 'traceflow-arcade:scores:neon-bastion';
 const TARGET_WAVES = 15;
@@ -49,6 +50,7 @@ class NeonBastionGame {
     this.toastTimer = null;
 
     this._cacheDom();
+    wireScoreForm(this.dom.scoreForm, this.dom.scoreName);
     this._bindEvents();
     this._resize();
     this._updateHud();

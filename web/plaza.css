@@ -2,11 +2,13 @@
   --bg: #050811;
   --tile-bg: rgba(11, 18, 34, 0.78);
   --tile-open: rgba(10, 16, 30, 0.42);
+  --panel-bg: rgba(9, 15, 29, 0.94);
   --border: rgba(148, 163, 184, 0.16);
   --text: #f8fafc;
   --muted: #94a3b8;
   --cyan: #38bdf8;
   --violet: #c084fc;
+  --gold: #facc15;
   --font: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
@@ -30,6 +32,15 @@ html, body {
   overscroll-behavior: none;
 }
 
+input {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.hidden {
+  display: none !important;
+}
+
 .bg-stars {
   position: fixed;
   inset: 0;
@@ -48,31 +59,32 @@ html, body {
   align-items: center;
   justify-content: space-between;
   padding:
-    calc(14px + env(safe-area-inset-top, 0px))
+    calc(10px + env(safe-area-inset-top, 0px))
     calc(12px + env(safe-area-inset-right, 0px))
-    calc(12px + env(safe-area-inset-bottom, 0px))
+    calc(10px + env(safe-area-inset-bottom, 0px))
     calc(12px + env(safe-area-inset-left, 0px));
-  gap: 12px;
+  gap: 10px;
 }
 
 .arcade-header {
   width: 100%;
-  max-width: 640px;
+  max-width: 620px;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding-top: 4px;
+  gap: 8px;
+  padding-top: 2px;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 11px;
 }
 
 .brand-orb {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   background: radial-gradient(circle at 32% 32%, #ffffff 0%, #38bdf8 40%, #c084fc 100%);
   box-shadow: 0 0 18px rgba(56, 189, 248, 0.75), 0 0 36px rgba(192, 132, 252, 0.35);
@@ -81,23 +93,133 @@ html, body {
 
 .brand h1 {
   margin: 0;
-  font-size: clamp(16px, 4.5vw, 22px);
+  font-size: clamp(15px, 4.4vw, 21px);
   font-weight: 800;
   letter-spacing: 0.14em;
   line-height: 1.1;
 }
 
 .subtitle {
-  margin: 3px 0 0;
+  margin: 2px 0 0;
   font-family: var(--mono);
-  font-size: clamp(9px, 2.5vw, 11px);
+  font-size: clamp(8.5px, 2.3vw, 10.5px);
   letter-spacing: 0.1em;
   color: var(--muted);
 }
 
+/* Player Tag + Global Scoreboard Trigger Bar */
+.arcade-bar {
+  width: 100%;
+  max-width: min(94vw, 600px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.player-pill {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(11, 18, 34, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
+  padding: 4px 5px 4px 10px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+}
+
+.player-pill:focus-within {
+  border-color: rgba(56, 189, 248, 0.65);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.18);
+}
+
+.pill-lbl {
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--cyan);
+  flex-shrink: 0;
+}
+
+.player-pill input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  padding: 4px 2px;
+}
+
+.player-pill input::placeholder {
+  color: rgba(148, 163, 184, 0.5);
+  font-weight: 500;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.9);
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.icon-btn:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(30, 41, 59, 0.95);
+}
+
+.icon-btn:active {
+  transform: scale(0.92);
+}
+
+.scores-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 13px;
+  border-radius: 12px;
+  border: 1px solid rgba(250, 204, 21, 0.42);
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.16), rgba(249, 115, 22, 0.14));
+  color: #fef08a;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: 0 4px 14px rgba(250, 204, 21, 0.12);
+  transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.scores-btn:hover {
+  border-color: rgba(250, 204, 21, 0.78);
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.24);
+}
+
+.scores-btn:active {
+  transform: scale(0.95);
+}
+
 .grid-stage {
   width: 100%;
-  max-width: 640px;
+  max-width: 620px;
   flex: 1;
   display: flex;
   align-items: center;
@@ -107,10 +229,10 @@ html, body {
 /* True 4x4 Pad Grid — fits cleanly on portrait phones AND desktop */
 .arcade-grid {
   width: 100%;
-  max-width: min(94vw, 620px, calc(100dvh - 140px));
+  max-width: min(94vw, 600px, calc(100dvh - 186px));
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: clamp(7px, 2vw, 14px);
+  gap: clamp(7px, 1.9vw, 13px);
 }
 
 .slot {
@@ -131,11 +253,33 @@ html, body {
   top: clamp(5px, 1.4vw, 9px);
   left: clamp(6px, 1.6vw, 10px);
   font-family: var(--mono);
-  font-size: clamp(8px, 2.2vw, 10px);
+  font-size: clamp(8px, 2.1vw, 10px);
   font-weight: 700;
   color: rgba(148, 163, 184, 0.52);
   z-index: 3;
   pointer-events: none;
+}
+
+.slot-best {
+  position: absolute;
+  top: clamp(4px, 1.2vw, 8px);
+  right: clamp(4px, 1.2vw, 8px);
+  z-index: 3;
+  pointer-events: none;
+  padding: 2px 5px;
+  border-radius: 6px;
+  background: rgba(5, 8, 17, 0.78);
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  color: #fde047;
+  font-family: var(--mono);
+  font-size: clamp(7px, 1.8vw, 9px);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  max-width: 68%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Active Playable Game Pad */
@@ -182,7 +326,7 @@ html, body {
 }
 
 .slot-title {
-  font-size: clamp(10px, 2.7vw, 13px);
+  font-size: clamp(10px, 2.6vw, 13px);
   font-weight: 800;
   letter-spacing: 0.02em;
   color: #f8fafc;
@@ -229,7 +373,7 @@ html, body {
 
 .arcade-footer {
   width: 100%;
-  max-width: 640px;
+  max-width: 620px;
   display: flex;
   justify-content: space-between;
   font-family: var(--mono);
@@ -238,8 +382,317 @@ html, body {
   padding: 0 4px;
 }
 
+/* Persistent Global Scoreboard Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(2, 6, 16, 0.78);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding:
+    calc(14px + env(safe-area-inset-top, 0px))
+    calc(12px + env(safe-area-inset-right, 0px))
+    calc(14px + env(safe-area-inset-bottom, 0px))
+    calc(12px + env(safe-area-inset-left, 0px));
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 560px;
+  max-height: min(86dvh, 700px);
+  background: var(--panel-bg);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 20px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7), 0 0 36px rgba(56, 189, 248, 0.12);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.modal-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.modal-sub {
+  margin: 2px 0 0;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sb-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.sb-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.sb-tab {
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.72);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 6px 11px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.sb-tab:hover {
+  color: var(--text);
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
+.sb-tab.active {
+  color: #04111d;
+  background: var(--tab-accent, #38bdf8);
+  border-color: var(--tab-accent, #38bdf8);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--tab-accent, #38bdf8) 40%, transparent);
+}
+
+.sb-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Champions overview cards */
+.champ-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: rgba(15, 23, 42, 0.68);
+  border: 1px solid color-mix(in srgb, var(--accent, #38bdf8) 32%, transparent);
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.champ-card:hover {
+  background: rgba(19, 30, 54, 0.9);
+  border-color: var(--accent, #38bdf8);
+  transform: translateY(-1px);
+}
+
+.champ-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.champ-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent, #38bdf8);
+  box-shadow: 0 0 10px var(--accent, #38bdf8);
+  flex-shrink: 0;
+}
+
+.champ-game {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.2;
+}
+
+.champ-holder {
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.champ-holder strong {
+  color: #fde047;
+}
+
+.champ-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.champ-score {
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text);
+  text-align: right;
+}
+
+.champ-play {
+  text-decoration: none;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--accent, #38bdf8) 45%, transparent);
+  background: color-mix(in srgb, var(--accent, #38bdf8) 14%, transparent);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.champ-play:hover {
+  background: color-mix(in srgb, var(--accent, #38bdf8) 28%, transparent);
+}
+
+/* Per-game Top 10 table */
+.sb-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sb-row {
+  display: grid;
+  grid-template-columns: 30px 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 11px;
+  background: rgba(15, 23, 42, 0.62);
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.sb-row.is-me {
+  border-color: rgba(56, 189, 248, 0.6);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.sb-rank {
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.sb-row.rank-1 .sb-rank { color: #facc15; }
+.sb-row.rank-2 .sb-rank { color: #e2e8f0; }
+.sb-row.rank-3 .sb-rank { color: #fb923c; }
+
+.sb-name {
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-stage {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--muted);
+}
+
+.sb-pts {
+  font-weight: 800;
+  color: #fde047;
+  min-width: 58px;
+  text-align: right;
+}
+
+.sb-empty {
+  text-align: center;
+  padding: 26px 12px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.sb-cta-row {
+  margin-top: 6px;
+  display: flex;
+  justify-content: center;
+}
+
+.sb-cta-btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 18px;
+  border-radius: 11px;
+  background: var(--accent, #38bdf8);
+  color: #04111d;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 14px;
+  border-top: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.sb-player-badge {
+  color: var(--cyan);
+  font-weight: 700;
+}
+
 @media (max-width: 420px) {
   .slot-open-lbl {
     display: none;
+  }
+  .scores-btn {
+    padding: 0 10px;
+    font-size: 10px;
   }
 }

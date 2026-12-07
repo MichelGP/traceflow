@@ -2,6 +2,7 @@
 
 import { SnakeAudio } from './audio.js';
 import { trackEvent } from '../../../js/telemetry.js';
+import { wireScoreForm } from '../../../js/player.js';
 
 const COLS = 18;
 const ROWS = 22;
@@ -52,6 +53,7 @@ class PulseSnakeGame {
     this.time = 0;
 
     this._cacheDom();
+    wireScoreForm(this.dom.scoreForm, this.dom.scoreName);
     this._bindEvents();
     this._resize();
     this._initDemoBoard();

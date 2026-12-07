@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#050811" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Fracture Lab — Traceflow Arcade</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="lab-shell">
+    <!-- Compact Landscape Top Bar -->
+    <header class="hud-bar">
+      <div class="hud-left">
+        <a href="/" class="back-btn" title="Back to Traceflow Arcade" aria-label="Back to Traceflow Arcade">←</a>
+        <div class="mode-pills">
+          <button id="btn-mode-heist" class="mp-btn active" type="button">Heist 1-5</button>
+          <button id="btn-mode-sandbox" class="mp-btn" type="button">Sandbox</button>
+        </div>
+        <div id="level-nav" class="level-nav">
+          <button id="btn-lvl-prev" class="mini-btn" type="button">◀</button>
+          <strong id="hud-level">L1 · Bridge</strong>
+          <button id="btn-lvl-next" class="mini-btn" type="button">▶</button>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <span id="hud-objective" class="obj-pill">Move Vault Crate to Extraction Zone</span>
+      </div>
+
+      <div class="hud-right">
+        <span id="hud-score" class="score-pill">0 pts · 0.0s</span>
+        <button id="btn-pause" class="hud-btn" type="button" title="Pause / Resume (Double-tap canvas)">❚❚</button>
+        <button id="btn-reset" class="hud-btn" type="button" title="Reset Level / Stage">↺</button>
+        <button id="btn-sandbox-menu" class="hud-btn hidden" type="button" title="Physics Sliders &amp; Spawn">⚙</button>
+        <button id="btn-mute" class="hud-btn" type="button" title="Mute / Unmute">🔊</button>
+      </div>
+    </header>
+
+    <!-- Main Interactive Multi-Physics Stage -->
+    <main class="stage-wrap">
+      <canvas id="lab-canvas"></canvas>
+
+      <div id="pause-chip" class="pause-chip hidden">⏸ PAUSED · BUILD MODE (Double-tap to resume)</div>
+      <div id="rotate-hint" class="rotate-hint">📱 Tip: Rotate to landscape for the best view <button id="btn-dismiss-rotate" type="button">✕</button></div>
+
+      <!-- Sandbox Physics Sliders & Spawn Sheet -->
+      <aside id="sandbox-drawer" class="sandbox-drawer hidden">
+        <div class="sd-head">
+          <strong>Physics &amp; Spawner</strong>
+          <button id="btn-sd-close" class="mini-btn" type="button">✕</button>
+        </div>
+        <div class="sd-row">
+          <label>Gravity <strong id="val-grav">9.8 m/s²</strong></label>
+          <input id="rng-grav" type="range" min="-20" max="20" step="0.5" value="9.8" />
+        </div>
+        <div class="sd-row">
+          <label>Time Scale <strong id="val-time">1.0×</strong></label>
+          <input id="rng-time" type="range" min="0.1" max="2.0" step="0.1" value="1.0" />
+        </div>
+        <div class="sd-row">
+          <label>Elasticity <strong id="val-elast">0.35</strong></label>
+          <input id="rng-elast" type="range" min="0" max="1" step="0.05" value="0.35" />
+        </div>
+        <div class="sd-spawn-label">Spawn Object (tap to drop at center)</div>
+        <div class="sd-spawn-grid">
+          <button class="spawn-btn" data-spawn="wood" type="button">Wood Beam</button>
+          <button class="spawn-btn" data-spawn="stone" type="button">Stone Block</button>
+          <button class="spawn-btn" data-spawn="metal" type="button">Metal Girder</button>
+          <button class="spawn-btn" data-spawn="explosive" type="button">TNT Crate</button>
+          <button class="spawn-btn" data-spawn="target" type="button">Vault Crate</button>
+          <button id="btn-clear-fluids" class="spawn-btn subtle" type="button">Drain Fluids</button>
+        </div>
+      </aside>
+
+      <!-- Heist Cleared / Leaderboard Overlay -->
+      <div id="overlay" class="overlay hidden">
+        <div class="overlay-card">
+          <div id="ov-kicker" class="ov-kicker">HEIST COMPLETE</div>
+          <h1 id="ov-title">EXTRACTION SUCCESS!</h1>
+          <p id="ov-desc">Target delivered with creative physics.</p>
+          <div class="ov-stats">
+            <div><span>SCORE</span><strong id="stat-score">0</strong></div>
+            <div><span>TIME</span><strong id="stat-time">0.0s</strong></div>
+            <div><span>DESTRUCTION</span><strong id="stat-destr">0</strong></div>
+          </div>
+          <form id="score-form" class="score-form">
+            <input id="score-name" type="text" maxlength="14" placeholder="Your arcade tag…" autocomplete="nickname" required />
+            <button type="submit" class="cta-btn small">Save</button>
+          </form>
+          <div id="leaderboard-box" class="leaderboard">
+            <div class="lb-head">TOP ENGINEERS</div>
+            <ol id="leaderboard-list"></ol>
+          </div>
+          <div class="ov-actions">
+            <button id="btn-next-lvl" class="cta-btn" type="button">Next Heist →</button>
+            <button id="btn-replay-lvl" class="ghost-btn" type="button">Replay Level</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Collapsible Landscape Thumb-Friendly Bottom Toolbar -->
+    <footer id="bottom-toolbar" class="toolbar">
+      <button id="btn-collapse" class="collapse-tab" type="button" title="Collapse / Expand Toolbar">▾</button>
+
+      <div class="toolbar-inner">
+        <div class="tool-group">
+          <button class="tool-btn active" data-tool="tether" type="button">
+            <span>🧲</span><strong>Tether</strong>
+          </button>
+          <button class="tool-btn" data-tool="joint" type="button">
+            <span>🔗</span><strong>Joint</strong>
+          </button>
+          <button class="tool-btn" data-tool="cutter" type="button">
+            <span>⚡</span><strong>Cutter</strong>
+          </button>
+          <button class="tool-btn" data-tool="emitter" type="button">
+            <span>🔥</span><strong>Element</strong>
+          </button>
+        </div>
+
+        <!-- Contextual Sub-options for Joint or Elemental Emitter -->
+        <div id="sub-joint" class="sub-group hidden">
+          <button class="sub-btn active" data-joint="weld" type="button">Weld</button>
+          <button class="sub-btn" data-joint="hinge" type="button">Hinge</button>
+          <button class="sub-btn" data-joint="spring" type="button">Spring</button>
+        </div>
+
+        <div id="sub-emitter" class="sub-group hidden">
+          <button class="sub-btn active" data-elem="water" type="button">💧 Water</button>
+          <button class="sub-btn" data-elem="fire" type="button">🔥 Fire</button>
+          <button class="sub-btn" data-elem="bomb" type="button">💣 Timed TNT</button>
+        </div>
+
+        <div id="tool-tip" class="tool-tip">Drag objects to grab &amp; fling · Pinch to zoom · Double-tap to pause</div>
+      </div>
+    </footer>
+  </div>
+
+  <script type="module" src="./js/MobileUI.js"></script>
+</body>
+</html>
