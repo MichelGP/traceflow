@@ -1,10 +1,13 @@
 // Procedural Web Audio cat-synth & playful cardboard foley for Out of the Box!
 
+import { unlockIOSAudio, attachAudioUnlock } from '../../../js/ios-audio.js';
+
 export class CatAudio {
   constructor() {
     this.ctx = null;
     this.master = null;
     this.muted = false;
+    attachAudioUnlock(() => this.unlock());
   }
 
   unlock() {
@@ -16,14 +19,7 @@ export class CatAudio {
       this.master.gain.value = this.muted ? 0 : 0.7;
       this.master.connect(this.ctx.destination);
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
-    try {
-      const b = this.ctx.createBuffer(1, 1, 22050);
-      const s = this.ctx.createBufferSource();
-      s.buffer = b;
-      s.connect(this.ctx.destination);
-      s.start(0);
-    } catch { /* ignore */ }
+    unlockIOSAudio(this.ctx);
   }
 
   setMuted(m) {

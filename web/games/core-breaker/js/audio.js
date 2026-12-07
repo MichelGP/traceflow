@@ -2,6 +2,8 @@
 // Shares Orbital Synth's musical harmonic DNA: scale-climbing combo notes,
 // punchy sub-bass bounces, bomb detonations, and shimmering power-up arpeggios.
 
+import { unlockIOSAudio, attachAudioUnlock } from '../../../js/ios-audio.js';
+
 const SCALE = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24, 27, 29, 31];
 
 function midiToFreq(midi) {
@@ -17,6 +19,7 @@ export class ArcadeAudio {
     this.noiseBuf = null;
     this.muted = false;
     this.activeVoices = 0;
+    attachAudioUnlock(() => this.unlock());
   }
 
   unlock() {
@@ -26,19 +29,7 @@ export class ArcadeAudio {
       this.ctx = new Ctx();
       this._build();
     }
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
-    // iOS Safari synchronous audio unlock
-    try {
-      const b = this.ctx.createBuffer(1, 1, 22050);
-      const s = this.ctx.createBufferSource();
-      s.buffer = b;
-      s.connect(this.ctx.destination);
-      s.start(0);
-    } catch {
-      // ignore
-    }
+    unlockIOSAudio(this.ctx);
   }
 
   _build() {

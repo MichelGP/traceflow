@@ -1,7 +1,7 @@
 // Neon Bastion — Phone-First Tactical Tower Defense Engine & Renderer.
 
 import { BastionAudio } from './audio.js';
-import { COLS, ROWS, CELL, WORLD_W, WORLD_H, PATH_CELLS, TOWER_DEFS, ENEMY_DEFS, buildWaveQueue } from './waves.js';
+import { COLS, ROWS, CELL, WORLD_W, WORLD_H, PATH_CELLS, TOWER_DEFS, ENEMY_DEFS, buildWaveQueue, waveClearBonus } from './waves.js';
 import { trackEvent } from '../../../js/telemetry.js';
 import { wireScoreForm } from '../../../js/player.js';
 
@@ -27,6 +27,10 @@ class NeonBastionGame {
     this.state = 'title'; // 'title' | 'playing' | 'victory' | 'gameover'
     this.endless = false;
     this.speedMult = 1;
+    this.autoWave = false;
+    this.autoWaveTimer = 0;
+    this.autoStreak = 0;
+    this.waveActive = false;
     this.gold = 120;
     this.lives = 20;
     this.wave = 0;
@@ -66,6 +70,7 @@ class NeonBastionGame {
       hudGold: document.getElementById('hud-gold'),
       hudLives: document.getElementById('hud-lives'),
       btnSpeed: document.getElementById('btn-speed'),
+      btnAuto: document.getElementById('btn-auto'),
       btnWave: document.getElementById('btn-wave'),
       btnMute: document.getElementById('btn-mute'),
       towerBar: document.getElementById('tower-bar'),
@@ -132,7 +137,23 @@ class NeonBastionGame {
 
     this.dom.btnWave.addEventListener('click', () => {
       this.audio.unlock();
-      if (this.state === 'playing') this._sendNextWave();
+      if (this.state === 'playing') this._sendNextWave(false);
+    });
+
+    this.dom.btnAuto.addEventListener('click', () => {
+      this.audio.unlock();
+      this.autoWave = !this.autoWave;
+      if (!this.autoWave) {
+        this.autoStreak = 0;
+        this.autoWaveTimer = 0;
+        this._showToast('Auto-Wave OFF');
+      } else {
+        this._showToast('Auto-Wave ON (+8⚡ & +10% score streak!)');
+        if (this.state === 'playing' && !this.waveActive && this.spawnQueue.length === 0 && this.enemies.length === 0) {
+          this.autoWaveTimer = this.wave === 0 ? 2.5 : 3.5;
+        }
+      }
+      this._updateHud();
     });
 
     this.dom.btnSpeed.addEventListener('click', () => {
@@ -235,6 +256,10 @@ class NeonBastionGame {
     trackEvent('neon-bastion', 'start');
     this.state = 'playing';
     this.endless = false;
+    this.autoWave = false;
+    this.autoWaveTimer = 0;
+    this.autoStreak = 0;
+    this.waveActive = false;
     this.gold = 125;
     this.lives = 20;
     this.wave = 0;
@@ -253,12 +278,13 @@ class NeonBastionGame {
     this.dom.overlay.classList.add('hidden');
     this._syncTowerBar();
     this._updateHud();
-    this._showToast('Place turrets, then tap ▶ Wave!');
+    this._showToast('Place turrets, then tap ▶ Wave or AUTO!');
   }
 
-  _sendNextWave() {
+  _sendNextWave(fromAuto = false) {
     if (this.spawnQueue.length > 0 && this.enemies.length > 0) {
-      // Allow early wave call if at least half spawned, granting +15 energy bonus
+      if (fromAuto) return;
+      // Allow early wave call if at least almost finished spawning, granting +15 energy bonus
       if (this.spawnQueue.length > 4) {
         this._showToast('Wave still spawning…');
         return;
@@ -266,7 +292,23 @@ class NeonBastionGame {
       this.gold += 15;
       this.score += 100;
       this._showToast('+15⚡ Early Wave Bonus!');
+    } else if (!fromAuto && this.autoWaveTimer > 0.6) {
+      const earlyBonus = Math.max(6, Math.round(this.autoWaveTimer * 3) + 4);
+      this.gold += earlyBonus;
+      this.score += 75;
+      this._showToast(`+${earlyBonus}⚡ Early Call Bonus!`);
     }
+
+    if (fromAuto) {
+      this.autoStreak++;
+      if (this.wave > 0) {
+        this.gold += 8;
+        this._showToast(`AUTO Wave ${this.wave + 1} (+8⚡ momentum)`);
+      }
+    }
+
+    this.autoWaveTimer = 0;
+    this.waveActive = true;
     this.wave++;
     const next = buildWaveQueue(this.wave);
     this.spawnQueue.push(...next);
@@ -345,6 +387,12 @@ class NeonBastionGame {
     this.dom.hudWave.textContent = this.endless ? `${this.wave} ∞` : `${this.wave}/${TARGET_WAVES}`;
     this.dom.hudGold.textContent = `${this.gold}⚡`;
     this.dom.hudLives.textContent = `${this.lives}♥`;
+    this.dom.btnAuto.classList.toggle('auto-on', this.autoWave);
+    if (this.autoWave && this.autoWaveTimer > 0) {
+      this.dom.btnWave.textContent = `▶ ${Math.ceil(this.autoWaveTimer)}s`;
+    } else {
+      this.dom.btnWave.textContent = '▶ Wave';
+    }
     this._syncBuildDock();
     if (this.selectedTower) this._syncTowerBar();
   }
@@ -474,9 +522,38 @@ class NeonBastionGame {
       }
     }
 
-    // Check wave cleared victory (Wave 15!)
-    if (this.wave >= TARGET_WAVES && !this.endless && this.spawnQueue.length === 0 && this.enemies.length === 0 && this.state === 'playing') {
-      this._finish(true);
+    // Check wave completion, clear bounty, victory, and Auto-Wave countdown
+    if (this.waveActive && this.spawnQueue.length === 0 && this.enemies.length === 0 && this.state === 'playing') {
+      this.waveActive = false;
+      const bonus = waveClearBonus(this.wave);
+      this.gold += bonus;
+      this.score += bonus * 10;
+      const core = this.waypoints[this.waypoints.length - 1];
+      this._addPopup(core.x, core.y - 26, `CLEAR +${bonus}⚡`, '#34d399');
+      this._emitRipple(core.x, core.y, '#34d399', 64);
+
+      if (this.wave >= TARGET_WAVES && !this.endless) {
+        this.autoWaveTimer = 0;
+        this._updateHud();
+        this._finish(true);
+        return;
+      }
+
+      if (this.autoWave) {
+        // Slightly longer breather right before Boss waves (wave % 5 === 4)
+        this.autoWaveTimer = this.wave % 5 === 4 ? 6.0 : 4.5;
+      }
+      this._updateHud();
+    }
+
+    if (this.autoWave && !this.waveActive && this.autoWaveTimer > 0 && this.state === 'playing') {
+      const prevSec = Math.ceil(this.autoWaveTimer);
+      this.autoWaveTimer -= dt;
+      if (this.autoWaveTimer <= 0) {
+        this._sendNextWave(true);
+      } else if (Math.ceil(this.autoWaveTimer) !== prevSec) {
+        this._updateHud();
+      }
     }
 
     // Decay visual effects
@@ -564,7 +641,8 @@ class NeonBastionGame {
       this.enemies.splice(idx, 1);
       this.gold += e.reward;
       this.kills++;
-      this.score += e.reward * 15 + this.wave * 10;
+      const scoreMult = this.autoWave ? 1.1 : 1;
+      this.score += Math.round((e.reward * 15 + this.wave * 10) * scoreMult);
       this.audio.playPop(e.kind === 'boss');
       this._emitBurst(e.x, e.y, e.color, e.kind === 'boss' ? 24 : 11, e.kind === 'boss' ? 200 : 145);
       this._addPopup(e.x, e.y, `+${e.reward}⚡`, '#facc15');

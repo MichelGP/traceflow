@@ -60,28 +60,34 @@ html, body {
 .hud-left, .hud-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
 }
 
 .back-btn, .hud-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 34px;
+  min-width: 32px;
   height: 34px;
-  padding: 0 9px;
+  padding: 0 8px;
   border-radius: 9px;
   border: 1px solid var(--border);
   background: rgba(15, 23, 42, 0.85);
   color: #f8fafc;
   text-decoration: none;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   cursor: pointer;
 }
 
 .hud-btn.mono { font-family: var(--mono); }
 .hud-btn.active { border-color: var(--bright); color: var(--cyan); background: rgba(56, 189, 248, 0.16); }
+.hud-btn.auto-on {
+  border-color: rgba(52, 211, 153, 0.65);
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.22);
+  box-shadow: 0 0 12px rgba(52, 211, 153, 0.22);
+}
 
 .wave-btn {
   background: linear-gradient(135deg, #0ea5e9, #6366f1);

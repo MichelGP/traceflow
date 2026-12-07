@@ -81,8 +81,12 @@ export const ENEMY_DEFS = {
   boss: { name: 'Sector Boss', color: '#fb7185', hp: 520, speed: 36, reward: 75, radius: 22, armor: 0.3, regen: 8, coreDmg: 5 },
 };
 
+export function waveClearBonus(waveNum) {
+  return 16 + waveNum * 3;
+}
+
 export function buildWaveQueue(waveNum) {
-  const scale = 1 + (waveNum - 1) * 0.24 + Math.max(0, waveNum - 10) * 0.16;
+  const scale = 1 + (waveNum - 1) * 0.22 + Math.max(0, waveNum - 10) * 0.18 + Math.max(0, waveNum - 15) * 0.22;
   const list = [];
 
   const pushGroup = (kind, count, spacing) => {

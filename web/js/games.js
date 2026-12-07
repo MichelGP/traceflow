@@ -1,22 +1,12 @@
-// Declarative 16-slot (4x4) game registry for Traceflow Arcade.
-// To add a new game to an open slot, drop its folder under web/games/<id>/
-// and add an entry below.
+// Declarative 16-slot (4x4) Mobile Arcade registry + Desktop Studio & Command Suite.
+// To add a new mobile game to an open slot, drop its folder under web/games/<id>/
+// and claim an open slot in GAMES below.
 
 export const TOTAL_SLOTS = 16;
 
 export const GAMES = [
   {
     slot: 1,
-    id: 'orbital-synth',
-    title: 'Orbital Synth',
-    tag: 'MUSIC · SANDBOX',
-    href: '/games/orbital-synth/',
-    accent: '#38bdf8',
-    preview: 'orbital',
-    scored: false,
-  },
-  {
-    slot: 2,
     id: 'core-breaker',
     title: 'Core Breaker',
     tag: '360° ARKANOID',
@@ -27,7 +17,7 @@ export const GAMES = [
     stagePrefix: 'SEC ',
   },
   {
-    slot: 3,
+    slot: 2,
     id: 'neon-bastion',
     title: 'Neon Bastion',
     tag: 'TOWER DEFENSE',
@@ -38,7 +28,7 @@ export const GAMES = [
     stagePrefix: 'W',
   },
   {
-    slot: 4,
+    slot: 3,
     id: 'pulse-snake',
     title: 'Pulse Snake',
     tag: 'ARCADE · SWIPE',
@@ -49,7 +39,7 @@ export const GAMES = [
     stagePrefix: 'LV ',
   },
   {
-    slot: 5,
+    slot: 4,
     id: 'out-of-the-box',
     title: 'Out of the Box',
     tag: 'CAT · CHAOS',
@@ -60,7 +50,7 @@ export const GAMES = [
     stagePrefix: 'W',
   },
   {
-    slot: 6,
+    slot: 5,
     id: 'dark-matter',
     title: 'Dark Matter',
     tag: 'BLACKMATTER',
@@ -71,18 +61,7 @@ export const GAMES = [
     stagePrefix: 'Z',
   },
   {
-    slot: 7,
-    id: 'fracture-lab',
-    title: 'Fracture Lab',
-    tag: 'MULTI-PHYSICS',
-    href: '/games/fracture-lab/',
-    accent: '#fb923c',
-    preview: 'fracture',
-    scored: true,
-    stagePrefix: 'LV ',
-  },
-  {
-    slot: 8,
+    slot: 6,
     id: 'neon-sling',
     title: 'Neon Sling',
     tag: 'GRAPPLE RUN',
@@ -92,4 +71,41 @@ export const GAMES = [
     scored: true,
     stagePrefix: 'G',
   },
+  {
+    slot: 7,
+    id: 'saucer-zap',
+    title: 'Saucer Zap',
+    tag: 'LASER · UFO HUNT',
+    href: '/games/saucer-zap/',
+    accent: '#a3e635',
+    preview: 'saucer',
+    scored: true,
+    stagePrefix: 'R',
+  },
 ];
+
+export const DESKTOP_GAMES = [
+  {
+    id: 'orbital-synth',
+    title: 'Orbital Synth',
+    tag: 'DESKTOP STUDIO · MUSIC SANDBOX',
+    desc: 'Gravity-driven generative synth studio with 5 procedural voices, 8 Harmony Puzzles, saved patch library, keyboard shortcuts, and stereo WAV export.',
+    href: '/games/orbital-synth/',
+    accent: '#38bdf8',
+    preview: 'orbital',
+    scored: false,
+  },
+  {
+    id: 'neon-bastion-desktop',
+    title: 'Neon Bastion: Overdrive',
+    tag: 'DESKTOP COMMAND · TD + NEON NUKE',
+    desc: 'Widescreen high-intensity tower defense: Pulse Flak, Helios Lasers, Homing Rockets, Cluster Grenades, Gunship Drones, Killstreak Announcer & ☢ Neon Nuke.',
+    href: '/games/neon-bastion-desktop/',
+    accent: '#f97316',
+    preview: 'overdrive',
+    scored: true,
+    stagePrefix: 'W',
+  },
+];
+
+export const ALL_SCORED_GAMES = [...GAMES, ...DESKTOP_GAMES].filter((g) => g.scored);

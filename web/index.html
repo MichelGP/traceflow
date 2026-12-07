@@ -14,11 +14,18 @@
 
   <div class="arcade-shell">
     <header class="arcade-header">
-      <div class="brand">
-        <span class="brand-orb" aria-hidden="true"></span>
-        <div>
-          <h1>TRACEFLOW ARCADE</h1>
-          <p id="slot-summary" class="subtitle">8 / 16 SLOTS LIVE · TAP A PAD TO PLAY</p>
+      <div class="brand-row">
+        <div class="brand">
+          <span class="brand-orb" aria-hidden="true"></span>
+          <div>
+            <h1>TRACEFLOW ARCADE</h1>
+            <p id="slot-summary" class="subtitle">7 / 16 MOBILE SLOTS · 2 DESKTOP EDITIONS</p>
+          </div>
+        </div>
+
+        <div class="mode-switch" role="tablist" aria-label="Platform edition">
+          <button id="btn-view-mobile" class="mode-btn active" type="button" role="tab" aria-selected="true">📱 Arcade</button>
+          <button id="btn-view-desktop" class="mode-btn" type="button" role="tab" aria-selected="false">🖥️ Desktop</button>
         </div>
       </div>
 
@@ -50,12 +57,13 @@
     </header>
 
     <main class="grid-stage">
-      <div id="arcade-grid" class="arcade-grid" role="list" aria-label="4 by 4 Game Launcher Grid"></div>
+      <div id="arcade-grid" class="arcade-grid" role="list" aria-label="4 by 4 Mobile Game Launcher Grid"></div>
+      <div id="desktop-grid" class="desktop-grid hidden" role="list" aria-label="Desktop Studio and Command Editions"></div>
     </main>
 
     <footer class="arcade-footer">
       <span>traceflow.nl</span>
-      <span>100% browser · touch &amp; desktop</span>
+      <span id="footer-mode-hint">phone-first 4×4 arcade · switch to 🖥️ Desktop for studio editions</span>
     </footer>
   </div>
 

@@ -1,6 +1,8 @@
 // Procedural cosmic Web Audio synth for Dark Matter.
 // Deep breathing sub-bass gravity drone + Lydian absorption chimes + supernova booms.
 
+import { unlockIOSAudio, attachAudioUnlock } from '../../../js/ios-audio.js';
+
 const LYDIAN = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19];
 
 function midiToFreq(m) {
@@ -15,6 +17,7 @@ export class DarkMatterAudio {
     this.droneOsc = null;
     this.muted = false;
     this.voices = 0;
+    attachAudioUnlock(() => this.unlock());
   }
 
   unlock() {
@@ -46,14 +49,7 @@ export class DarkMatterAudio {
       this.droneOsc = drone;
       this.droneGain = dg;
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
-    try {
-      const b = this.ctx.createBuffer(1, 1, 22050);
-      const s = this.ctx.createBufferSource();
-      s.buffer = b;
-      s.connect(this.ctx.destination);
-      s.start(0);
-    } catch { /* ignore */ }
+    unlockIOSAudio(this.ctx);
   }
 
   setMuted(m) {

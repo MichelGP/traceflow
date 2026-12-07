@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#050811" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Saucer Zap — Traceflow Arcade</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="zap-shell">
+    <header class="hud-bar">
+      <div class="hud-left">
+        <a href="/" class="back-btn" title="Back to Traceflow Arcade" aria-label="Back to Traceflow Arcade">←</a>
+        <div class="hud-stat">
+          <span class="stat-lbl">ROUND</span>
+          <strong id="hud-round">1</strong>
+        </div>
+        <div class="hud-stat">
+          <span class="stat-lbl">SCORE</span>
+          <strong id="hud-score" class="gold">0</strong>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <span id="hud-streak" class="streak-pill hidden">×2 STREAK</span>
+        <button id="btn-mute" class="hud-btn" type="button" title="Mute / Unmute">🔊</button>
+      </div>
+    </header>
+
+    <main class="stage-wrap">
+      <canvas id="zap-canvas"></canvas>
+
+      <div id="round-banner" class="round-banner hidden">
+        <span id="banner-sub">ROUND 1</span>
+        <strong id="banner-main">GET READY!</strong>
+      </div>
+
+      <div id="overlay" class="overlay">
+        <div class="overlay-card">
+          <div id="ov-kicker" class="ov-kicker">TRACEFLOW ARCADE · LASER SHOOTER</div>
+          <h1 id="ov-title">SAUCER ZAP</h1>
+          <p id="ov-desc">Tap or click flying saucers to blast them out of the neon sky! Hit the round quota before they warp away — watch for 2-HP Armored Cruisers &amp; Golden Warp UFOs.</p>
+
+          <div id="ov-stats" class="ov-stats hidden">
+            <div><span>SCORE</span><strong id="stat-score">0</strong></div>
+            <div><span>ROUND</span><strong id="stat-round">1</strong></div>
+            <div><span>ZAPPED</span><strong id="stat-zapped">0</strong></div>
+          </div>
+
+          <form id="score-form" class="score-form hidden">
+            <input id="score-name" type="text" maxlength="14" placeholder="Your arcade tag…" autocomplete="nickname" required />
+            <button type="submit" class="cta-btn small">Save</button>
+          </form>
+
+          <div id="leaderboard-box" class="leaderboard hidden">
+            <div class="lb-head">TOP SAUCER HUNTERS</div>
+            <ol id="leaderboard-list"></ol>
+          </div>
+
+          <button id="btn-start" class="cta-btn" type="button">Launch Laser Hunt</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- Classic Duck Hunt inspired bottom Laser Console -->
+    <footer class="console-bar" aria-label="Laser cells and saucer hit tracker">
+      <div class="ammo-box">
+        <span class="c-lbl">LASER</span>
+        <div id="ammo-cells" class="ammo-cells"></div>
+      </div>
+
+      <div class="hits-box">
+        <div class="hits-top">
+          <span class="c-lbl">SAUCERS</span>
+          <span id="quota-lbl" class="quota-lbl">NEED 6/10</span>
+        </div>
+        <div id="hit-pips" class="hit-pips"></div>
+      </div>
+    </footer>
+  </div>
+
+  <script type="module" src="./js/game.js"></script>
+</body>
+</html>

@@ -51,12 +51,14 @@ func TestHealthAndEmbeddedArcadeAssets(t *testing.T) {
 		path string
 		want string
 	}{
-		// 4x4 Arcade launcher
+		// 4x4 Arcade + Desktop launcher
 		{"/", "TRACEFLOW ARCADE"},
-		{"/plaza.css", ".arcade-grid"},
-		{"/js/games.js", "neon-sling"},
+		{"/plaza.css", ".desktop-grid"},
+		{"/js/games.js", "saucer-zap"},
 		{"/js/player.js", "randomPlayerName"},
-		{"/js/plaza.js", "drawSlingPreview"},
+		{"/js/ios-audio.js", "unlockIOSAudio"},
+		{"/js/silence.wav", "WAVE"},
+		{"/js/plaza.js", "drawOverdrivePreview"},
 		{"/js/telemetry.js", "trackEvent"},
 		// Slot 01: Orbital Synth
 		{"/games/orbital-synth/", "ORBITAL SYNTH"},
@@ -96,20 +98,22 @@ func TestHealthAndEmbeddedArcadeAssets(t *testing.T) {
 		{"/games/dark-matter/styles.css", ".pulse-btn"},
 		{"/games/dark-matter/js/game.js", "DarkMatterGame"},
 		{"/games/dark-matter/js/audio.js", "DarkMatterAudio"},
-		// Slot 07: Fracture Lab
-		{"/games/fracture-lab/", "Fracture Lab"},
-		{"/games/fracture-lab/styles.css", ".lab-shell"},
-		{"/games/fracture-lab/js/audio.js", "LabAudio"},
-		{"/games/fracture-lab/js/MaterialRegistry.js", "MaterialRegistry"},
-		{"/games/fracture-lab/js/PhysicsEngine.js", "PhysicsEngine"},
-		{"/games/fracture-lab/js/ToolController.js", "ToolController"},
-		{"/games/fracture-lab/js/LevelManager.js", "LevelManager"},
-		{"/games/fracture-lab/js/MobileUI.js", "MobileUI"},
-		// Slot 08: Neon Sling
+		// Slot 06: Neon Sling
 		{"/games/neon-sling/", "Neon Sling"},
 		{"/games/neon-sling/styles.css", ".sling-shell"},
 		{"/games/neon-sling/js/audio.js", "SlingAudio"},
 		{"/games/neon-sling/js/game.js", "NeonSlingGame"},
+		// Slot 07: Saucer Zap
+		{"/games/saucer-zap/", "SAUCER ZAP"},
+		{"/games/saucer-zap/styles.css", ".zap-shell"},
+		{"/games/saucer-zap/js/audio.js", "SaucerAudio"},
+		{"/games/saucer-zap/js/game.js", "SaucerZapGame"},
+		// Desktop Edition: Neon Bastion: Overdrive
+		{"/games/neon-bastion-desktop/", "NEON BASTION: OVERDRIVE"},
+		{"/games/neon-bastion-desktop/styles.css", ".nuke-btn"},
+		{"/games/neon-bastion-desktop/js/audio.js", "OverdriveAudio"},
+		{"/games/neon-bastion-desktop/js/waves.js", "STREAK_TIERS"},
+		{"/games/neon-bastion-desktop/js/game.js", "NeonBastionOverdrive"},
 	}
 
 	for _, tc := range staticPaths {

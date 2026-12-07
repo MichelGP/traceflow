@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#040711" />
+  <title>Neon Bastion: Overdrive — Desktop Command Edition</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="cmd-shell">
+    <!-- Top Desktop Command Bar -->
+    <header class="cmd-header">
+      <div class="hdr-left">
+        <a href="/" class="back-btn" title="Back to Traceflow Arcade" aria-label="Back to Traceflow Arcade">←</a>
+        <div class="title-block">
+          <span class="badge-desktop">DESKTOP EDITION</span>
+          <h1>NEON BASTION: OVERDRIVE</h1>
+        </div>
+      </div>
+
+      <div class="hdr-stats">
+        <div class="stat-pill"><span class="lbl">WAVE</span><strong id="hud-wave">0/20</strong></div>
+        <div class="stat-pill"><span class="lbl">ENERGY</span><strong id="hud-gold" class="gold">220⚡</strong></div>
+        <div class="stat-pill"><span class="lbl">CORE</span><strong id="hud-lives" class="pink">25♥</strong></div>
+        <div class="stat-pill"><span class="lbl">SCORE</span><strong id="hud-score" class="cyan">0</strong></div>
+      </div>
+
+      <div class="hdr-controls">
+        <button id="btn-nuke" class="nuke-btn" type="button" disabled title="Neon Nuke [N] — Charge via Killstreaks">
+          <span class="nuke-icon">☢</span>
+          <span id="nuke-label">NUKE 0%</span>
+          <span id="nuke-fill" class="nuke-fill"></span>
+        </button>
+        <button id="btn-speed" class="ctrl-btn mono" type="button" title="Cycle 1× / 2× / 3× [F]">1×</button>
+        <button id="btn-auto" class="ctrl-btn mono" type="button" title="Toggle Auto-Wave [A]">AUTO</button>
+        <button id="btn-wave" class="ctrl-btn wave-btn" type="button" title="Send Next Wave [Space]">▶ WAVE</button>
+        <button id="btn-mute" class="ctrl-btn" type="button" title="Mute / Unmute">🔊</button>
+      </div>
+    </header>
+
+    <!-- Main Widescreen Workspace -->
+    <div class="cmd-body">
+      <main class="stage-wrap">
+        <canvas id="ov-canvas"></canvas>
+
+        <!-- Killstreak Kinetic Banner -->
+        <div id="streak-banner" class="streak-banner hidden">
+          <span id="streak-kicker">KILLSTREAK</span>
+          <strong id="streak-title">MULTI KILL!</strong>
+        </div>
+
+        <!-- Nuke Targeting Prompt -->
+        <div id="nuke-prompt" class="nuke-prompt hidden">
+          ☢ CLICK BATTLEFIELD TO DETONATE NEON NUKE (OR PRESS [N] FOR CENTER · [ESC] CANCEL)
+        </div>
+
+        <!-- Toast -->
+        <div id="cmd-toast" class="toast hidden"></div>
+
+        <!-- Title / Victory / Game Over Modal -->
+        <div id="overlay" class="overlay">
+          <div class="overlay-card">
+            <div id="ov-kicker" class="ov-kicker">TRACEFLOW DESKTOP COMMAND · 20 WAVES + ENDLESS</div>
+            <h2 id="ov-title">NEON BASTION: OVERDRIVE</h2>
+            <p id="ov-desc">High-intensity tactical defense built for desktop. Combine Pulse Flak, Helios Lasers, Homing Rockets, Cluster Grenades, Autonomous Gunship Drones, and Cryo-EMP — chain Killstreaks to arm the <strong>☢ Neon Nuke</strong>!</p>
+
+            <div class="hotkey-strip">
+              <span><b>1-6</b> Weapons</span>
+              <span><b>U</b> Upgrade</span>
+              <span><b>S</b> Sell</span>
+              <span><b>Space</b> Wave</span>
+              <span><b>A</b> Auto</span>
+              <span><b>N</b> Neon Nuke</span>
+            </div>
+
+            <div id="ov-stats" class="ov-stats hidden">
+              <div><span>SCORE</span><strong id="stat-score">0</strong></div>
+              <div><span>WAVE</span><strong id="stat-wave">1</strong></div>
+              <div><span>KILLS</span><strong id="stat-kills">0</strong></div>
+              <div><span>BEST STREAK</span><strong id="stat-streak">0</strong></div>
+            </div>
+
+            <form id="score-form" class="score-form hidden">
+              <input id="score-name" type="text" maxlength="14" placeholder="Commander tag…" autocomplete="nickname" required />
+              <button type="submit" class="cta-btn small">Save</button>
+            </form>
+
+            <div id="leaderboard-box" class="leaderboard hidden">
+              <div class="lb-head">TOP OVERDRIVE COMMANDERS</div>
+              <ol id="leaderboard-list"></ol>
+            </div>
+
+            <div class="ov-actions">
+              <button id="btn-start" class="cta-btn" type="button">Deploy Command Center</button>
+              <button id="btn-endless" class="ghost-btn hidden" type="button">Push Into Endless Overdrive →</button>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- Desktop Right Arsenal & Inspector Sidebar -->
+      <aside class="cmd-sidebar">
+        <section class="side-section">
+          <div class="sec-head">
+            <span>ARSENAL (KEYS 1-6)</span>
+            <span class="sec-hint">CLICK TILE TO BUILD</span>
+          </div>
+          <div id="arsenal-grid" class="arsenal-grid">
+            <button class="wep-card active" data-tower="pulse" type="button">
+              <div class="wep-top"><span class="wep-key">1</span><span class="wep-dot" style="background:#38bdf8"></span><strong class="wep-name">Pulse Flak</strong><span class="wep-cost">45⚡</span></div>
+              <div class="wep-desc">Rapid twin autocannon · Flak burst at Lv.3+</div>
+            </button>
+            <button class="wep-card" data-tower="laser" type="button">
+              <div class="wep-top"><span class="wep-key">2</span><span class="wep-dot" style="background:#f43f5e"></span><strong class="wep-name">Helios Laser</strong><span class="wep-cost">90⚡</span></div>
+              <div class="wep-desc">Continuous ramping heat beam · Melts armor</div>
+            </button>
+            <button class="wep-card" data-tower="rocket" type="button">
+              <div class="wep-top"><span class="wep-key">3</span><span class="wep-dot" style="background:#fb923c"></span><strong class="wep-name">Valkyrie Rockets</strong><span class="wep-cost">115⚡</span></div>
+              <div class="wep-desc">Homing missile salvos · Heavy blast shockwave</div>
+            </button>
+            <button class="wep-card" data-tower="grenade" type="button">
+              <div class="wep-top"><span class="wep-key">4</span><span class="wep-dot" style="background:#a3e635"></span><strong class="wep-name">Cluster Mortar</strong><span class="wep-cost">100⚡</span></div>
+              <div class="wep-desc">Plasma grenades + cluster sub-bombs &amp; fire</div>
+            </button>
+            <button class="wep-card" data-tower="drone" type="button">
+              <div class="wep-top"><span class="wep-key">5</span><span class="wep-dot" style="background:#c084fc"></span><strong class="wep-name">Drone Hangar</strong><span class="wep-cost">135⚡</span></div>
+              <div class="wep-desc">Weaponized hunter drones · Lasers &amp; rockets</div>
+            </button>
+            <button class="wep-card" data-tower="emp" type="button">
+              <div class="wep-top"><span class="wep-key">6</span><span class="wep-dot" style="background:#22d3ee"></span><strong class="wep-name">Cryo-EMP Coil</strong><span class="wep-cost">80⚡</span></div>
+              <div class="wep-desc">AoE slow + shield shatter + +25% vuln mark</div>
+            </button>
+          </div>
+        </section>
+
+        <!-- Tower Inspector -->
+        <section id="inspector" class="side-section inspector">
+          <div class="sec-head">
+            <span id="insp-title">TOWER INSPECTOR</span>
+            <span id="insp-kills" class="sec-hint">SELECT A TURRET</span>
+          </div>
+          <div id="insp-empty" class="insp-empty">
+            Click any placed weapon on the map to upgrade (Lv.1→4), set targeting priority, or salvage.
+          </div>
+          <div id="insp-body" class="insp-body hidden">
+            <div id="insp-stats" class="insp-stats"></div>
+            <div class="prio-row">
+              <span>TARGET:</span>
+              <button class="prio-btn active" data-prio="first" type="button">First</button>
+              <button class="prio-btn" data-prio="strong" type="button">Strong</button>
+              <button class="prio-btn" data-prio="close" type="button">Close</button>
+            </div>
+            <div class="insp-actions">
+              <button id="btn-upgrade" class="act-btn upg" type="button">▲ Upgrade [U]</button>
+              <button id="btn-sell" class="act-btn sell" type="button">Sell [S]</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Killstreak & Nuke Status Feed -->
+        <section class="side-section streak-panel">
+          <div class="sec-head">
+            <span>OVERDRIVE STREAK</span>
+            <span id="hud-streak-live" class="sec-hint">0 CHAIN</span>
+          </div>
+          <div class="streak-meter"><div id="streak-timer-bar" class="streak-timer-bar"></div></div>
+          <div class="tier-list">
+            <span>2× Double</span><span>4× Multi</span><span>7× Mega</span><span>10× Ultra</span>
+            <span>14× Monster</span><span>18× Overdrive</span><span>24× Annihilation</span><span>32× Cataclysm</span>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <script type="module" src="./js/game.js"></script>
+</body>
+</html>

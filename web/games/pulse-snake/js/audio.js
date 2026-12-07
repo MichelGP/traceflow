@@ -1,5 +1,7 @@
 // Procedural Web Audio synth for Pulse Snake.
 
+import { unlockIOSAudio, attachAudioUnlock } from '../../../js/ios-audio.js';
+
 const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
 
 function midiToFreq(m) {
@@ -11,6 +13,7 @@ export class SnakeAudio {
     this.ctx = null;
     this.master = null;
     this.muted = false;
+    attachAudioUnlock(() => this.unlock());
   }
 
   unlock() {
@@ -22,14 +25,7 @@ export class SnakeAudio {
       this.master.gain.value = this.muted ? 0 : 0.65;
       this.master.connect(this.ctx.destination);
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
-    try {
-      const b = this.ctx.createBuffer(1, 1, 22050);
-      const s = this.ctx.createBufferSource();
-      s.buffer = b;
-      s.connect(this.ctx.destination);
-      s.start(0);
-    } catch { /* ignore */ }
+    unlockIOSAudio(this.ctx);
   }
 
   setMuted(m) {

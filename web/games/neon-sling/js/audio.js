@@ -1,5 +1,7 @@
 // Procedural synthwave Web Audio FX for Neon Sling grapple runner.
 
+import { unlockIOSAudio, attachAudioUnlock } from '../../../js/ios-audio.js';
+
 const SCALE = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24];
 function midiToFreq(m) { return 440 * Math.pow(2, (m - 69) / 12); }
 
@@ -8,6 +10,7 @@ export class SlingAudio {
     this.ctx = null;
     this.master = null;
     this.muted = false;
+    attachAudioUnlock(() => this.unlock());
   }
 
   unlock() {
@@ -19,14 +22,7 @@ export class SlingAudio {
       this.master.gain.value = this.muted ? 0 : 0.68;
       this.master.connect(this.ctx.destination);
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
-    try {
-      const b = this.ctx.createBuffer(1, 1, 22050);
-      const s = this.ctx.createBufferSource();
-      s.buffer = b;
-      s.connect(this.ctx.destination);
-      s.start(0);
-    } catch { /* ignore */ }
+    unlockIOSAudio(this.ctx);
   }
 
   setMuted(m) {

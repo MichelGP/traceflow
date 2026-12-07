@@ -1,16 +1,21 @@
-// Traceflow Arcade — 4x4 Pad Launcher, Persistent Global Scoreboard & live mini-canvas previews.
+// Traceflow Arcade — Mobile 4x4 Pad Launcher, Desktop Studio/Command Hub,
+// Persistent Global Scoreboard & live animated mini-canvas previews.
 
-import { GAMES, TOTAL_SLOTS } from './games.js';
+import { GAMES, DESKTOP_GAMES, ALL_SCORED_GAMES, TOTAL_SLOTS } from './games.js';
 import { getPlayerName, setPlayerName, randomPlayerName } from './player.js';
 import { trackEvent } from './telemetry.js';
 
 trackEvent('arcade', 'visit');
 
 const gridEl = document.getElementById('arcade-grid');
+const desktopGridEl = document.getElementById('desktop-grid');
 const summaryEl = document.getElementById('slot-summary');
+const footerHintEl = document.getElementById('footer-mode-hint');
 const bgCanvas = document.getElementById('bg-stars');
 const bgCtx = bgCanvas.getContext('2d');
 
+const btnViewMobile = document.getElementById('btn-view-mobile');
+const btnViewDesktop = document.getElementById('btn-view-desktop');
 const playerInput = document.getElementById('player-name-input');
 const diceBtn = document.getElementById('btn-player-dice');
 const openScoresBtn = document.getElementById('btn-open-scores');
@@ -23,7 +28,39 @@ const sbBodyEl = document.getElementById('sb-body');
 const sbStatusEl = document.getElementById('sb-status');
 const sbPlayerBadgeEl = document.getElementById('sb-player-badge');
 
-summaryEl.textContent = `${GAMES.length} / ${TOTAL_SLOTS} SLOTS LIVE · TAP A PAD TO PLAY`;
+summaryEl.textContent = `${GAMES.length} / ${TOTAL_SLOTS} MOBILE SLOTS · ${DESKTOP_GAMES.length} DESKTOP EDITIONS`;
+
+// --- Mobile / Desktop View Switcher ---
+const VIEW_KEY = 'traceflow-arcade:view:v1';
+let currentView = 'mobile';
+try {
+  const savedView = localStorage.getItem(VIEW_KEY);
+  if (savedView === 'mobile' || savedView === 'desktop') {
+    currentView = savedView;
+  } else if (window.innerWidth >= 960 && window.matchMedia && window.matchMedia('(pointer: fine)').matches) {
+    currentView = 'desktop';
+  }
+} catch { /* ignore */ }
+
+function applyView(mode) {
+  currentView = mode === 'desktop' ? 'desktop' : 'mobile';
+  try { localStorage.setItem(VIEW_KEY, currentView); } catch { /* ignore */ }
+  const isDesk = currentView === 'desktop';
+  gridEl.classList.toggle('hidden', isDesk);
+  desktopGridEl.classList.toggle('hidden', !isDesk);
+  btnViewMobile.classList.toggle('active', !isDesk);
+  btnViewDesktop.classList.toggle('active', isDesk);
+  btnViewMobile.setAttribute('aria-selected', String(!isDesk));
+  btnViewDesktop.setAttribute('aria-selected', String(isDesk));
+  if (footerHintEl) {
+    footerHintEl.textContent = isDesk
+      ? 'widescreen desktop studio & tactical command · switch to 📱 Arcade for phone games'
+      : 'phone-first 4×4 arcade · switch to 🖥️ Desktop for Orbital Synth & Overdrive TD';
+  }
+}
+
+btnViewMobile?.addEventListener('click', () => applyView('mobile'));
+btnViewDesktop?.addEventListener('click', () => applyView('desktop'));
 
 // --- Shared persistent player tag (type custom or 1-tap 🎲) ---
 function syncPlayerUI() {
@@ -65,9 +102,8 @@ diceBtn?.addEventListener('click', () => {
   }
 });
 
-// --- Build 4x4 Grid ---
+// --- Build 4x4 Mobile Arcade Grid ---
 const bySlot = new Map(GAMES.map((g) => [g.slot, g]));
-const scoredGames = GAMES.filter((g) => g.scored);
 const previews = [];
 const tileBestBadges = new Map();
 
@@ -111,7 +147,7 @@ for (let i = 1; i <= TOTAL_SLOTS; i++) {
     }
 
     gridEl.appendChild(a);
-    previews.push({ type: game.preview, ctx: canvas.getContext('2d') });
+    previews.push({ type: game.preview, ctx: canvas.getContext('2d'), w: 240, h: 240 });
   } else {
     const div = document.createElement('div');
     div.className = 'slot open';
@@ -126,6 +162,57 @@ for (let i = 1; i <= TOTAL_SLOTS; i++) {
   }
 }
 
+// --- Build Desktop Studio & Command Edition Cards ---
+for (const dg of DESKTOP_GAMES) {
+  const a = document.createElement('a');
+  a.className = 'desk-card';
+  a.href = dg.href;
+  a.setAttribute('role', 'listitem');
+  a.style.setProperty('--accent', dg.accent);
+
+  const vis = document.createElement('div');
+  vis.className = 'desk-visual';
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 320;
+  canvas.height = 200;
+
+  const deskBadge = document.createElement('span');
+  deskBadge.className = 'desk-badge';
+  deskBadge.textContent = '🖥️ DESKTOP';
+
+  vis.append(canvas, deskBadge);
+
+  if (dg.scored) {
+    const badge = document.createElement('span');
+    badge.className = 'slot-best hidden';
+    vis.append(badge);
+    tileBestBadges.set(dg.id, badge);
+  }
+
+  const info = document.createElement('div');
+  info.className = 'desk-info';
+  const tag = document.createElement('div');
+  tag.className = 'desk-tag';
+  tag.textContent = dg.tag;
+  const title = document.createElement('div');
+  title.className = 'desk-title';
+  title.textContent = dg.title;
+  const desc = document.createElement('p');
+  desc.className = 'desk-desc';
+  desc.textContent = dg.desc;
+  const cta = document.createElement('span');
+  cta.className = 'desk-cta';
+  cta.textContent = 'LAUNCH DESKTOP EDITION →';
+  info.append(tag, title, desc, cta);
+
+  a.append(vis, info);
+  desktopGridEl.appendChild(a);
+  previews.push({ type: dg.preview, ctx: canvas.getContext('2d'), w: 320, h: 200 });
+}
+
+applyView(currentView);
+
 // --- Persistent Global Scoreboard State & UI ---
 let scoreBoards = {};
 let activeTab = 'all';
@@ -138,7 +225,7 @@ function formatCompactScore(n) {
 }
 
 function updateTileBestBadges() {
-  for (const game of scoredGames) {
+  for (const game of ALL_SCORED_GAMES) {
     const badge = tileBestBadges.get(game.id);
     if (!badge) continue;
     const list = scoreBoards[game.id] || [];
@@ -153,7 +240,7 @@ function updateTileBestBadges() {
 
 function loadLocalFallbackBoards() {
   const out = {};
-  for (const g of scoredGames) {
+  for (const g of ALL_SCORED_GAMES) {
     try {
       const raw = localStorage.getItem(`traceflow-arcade:scores:${g.id}`);
       if (raw) {
@@ -201,7 +288,7 @@ function renderScoreboardTabs() {
   });
   sbTabsEl.appendChild(allBtn);
 
-  for (const g of scoredGames) {
+  for (const g of ALL_SCORED_GAMES) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `sb-tab${activeTab === g.id ? ' active' : ''}`;
@@ -223,7 +310,7 @@ function renderScoreboardBody() {
   const me = getPlayerName().toLowerCase();
 
   if (activeTab === 'all') {
-    for (const g of scoredGames) {
+    for (const g of ALL_SCORED_GAMES) {
       const list = scoreBoards[g.id] || [];
       const top = list[0];
 
@@ -289,7 +376,7 @@ function renderScoreboardBody() {
     return;
   }
 
-  const game = scoredGames.find((g) => g.id === activeTab);
+  const game = ALL_SCORED_GAMES.find((g) => g.id === activeTab);
   if (!game) return;
   const list = scoreBoards[game.id] || [];
 
@@ -364,7 +451,6 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-// Initial background sync to decorate game tiles with #1 badges
 fetchAllScores();
 
 // --- Subtle twinkling starfield backdrop ---
@@ -404,18 +490,17 @@ function drawBg(t) {
 }
 
 // --- Live Mini-Canvas Previews ---
-function drawOrbitalPreview(ctx, t) {
-  const w = 240;
-  const cx = 120;
-  const cy = 104;
-  ctx.clearRect(0, 0, w, w);
+function drawOrbitalPreview(ctx, t, w = 320, h = 200) {
+  const cx = w * 0.5;
+  const cy = h * 0.46;
+  ctx.clearRect(0, 0, w, h);
 
   for (let i = 0; i < 3; i++) {
     const cyc = ((t * -0.45 + i / 3) % 1 + 1) % 1;
-    ctx.strokeStyle = `rgba(56, 189, 248, ${Math.sin(cyc * Math.PI) * 0.32})`;
+    ctx.strokeStyle = `rgba(56, 189, 248, ${Math.sin(cyc * Math.PI) * 0.34})`;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(cx, cy, 18 + cyc * 62, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 16 + cyc * 66, 0, Math.PI * 2);
     ctx.stroke();
   }
 
@@ -427,7 +512,7 @@ function drawOrbitalPreview(ctx, t) {
   ctx.fill();
   ctx.stroke();
 
-  const vib = Math.sin(t * 14) * 4 * Math.max(0, Math.sin(t * 2.2));
+  const vib = Math.sin(t * 14) * 5 * Math.max(0, Math.sin(t * 2.2));
   ctx.save();
   ctx.shadowColor = '#c084fc';
   ctx.shadowBlur = 12;
@@ -435,15 +520,15 @@ function drawOrbitalPreview(ctx, t) {
   ctx.lineWidth = 5;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(52, 152);
-  ctx.quadraticCurveTo(120, 162 + vib, 188, 146);
+  ctx.moveTo(w * 0.22, h * 0.78);
+  ctx.quadraticCurveTo(cx, h * 0.84 + vib, w * 0.78, h * 0.74);
   ctx.stroke();
   ctx.restore();
 
   for (let k = 0; k < 2; k++) {
     const a = t * (1.8 + k * 0.5) + k * Math.PI;
-    const rx = 56 - k * 14;
-    const ry = 38 + k * 10;
+    const rx = 74 - k * 18;
+    const ry = 42 + k * 10;
     const col = k === 0 ? '#38bdf8' : '#34d399';
     for (let j = 10; j >= 0; j--) {
       const ta = a - j * 0.11;
@@ -459,11 +544,81 @@ function drawOrbitalPreview(ctx, t) {
   }
 }
 
+function drawOverdrivePreview(ctx, t, w = 320, h = 200) {
+  ctx.clearRect(0, 0, w, h);
+
+  // Winding neon highway
+  ctx.strokeStyle = 'rgba(251, 146, 60, 0.34)';
+  ctx.lineWidth = 14;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(24, 52);
+  ctx.lineTo(130, 52);
+  ctx.lineTo(130, 144);
+  ctx.lineTo(222, 144);
+  ctx.lineTo(222, 68);
+  ctx.lineTo(298, 68);
+  ctx.stroke();
+
+  // Enemy cluster + Helios laser melt + Rocket trail
+  const p = (t * 0.35) % 1;
+  const ex = p < 0.5 ? 130 : 130 + ((p - 0.5) * 2) * 92;
+  const ey = p < 0.5 ? 52 + (p * 2) * 92 : 144;
+
+  // Helios Laser Tower
+  ctx.save();
+  ctx.shadowColor = '#f43f5e';
+  ctx.shadowBlur = 14;
+  ctx.strokeStyle = '#f43f5e';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(74, 108);
+  ctx.lineTo(ex, ey);
+  ctx.stroke();
+  ctx.fillStyle = '#090f1d';
+  ctx.beginPath();
+  ctx.arc(74, 108, 14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  // Orbiting purple gunship drone
+  const da = t * 3.4;
+  const dx = 180 + Math.cos(da) * 32;
+  const dy = 92 + Math.sin(da) * 22;
+  ctx.fillStyle = '#e879f9';
+  ctx.beginPath();
+  ctx.arc(dx, dy, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Periodic ☢ NEON NUKE shockwave blast!
+  const nukeCyc = (t * 0.45) % 1;
+  if (nukeCyc > 0.62) {
+    const u = (nukeCyc - 0.62) / 0.38;
+    ctx.strokeStyle = `rgba(34, 211, 238, ${1 - u})`;
+    ctx.lineWidth = 5 * (1 - u) + 1;
+    ctx.beginPath();
+    ctx.arc(ex, ey, 10 + u * 84, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(250, 204, 21, ${1 - u})`;
+    ctx.lineWidth = 3 * (1 - u);
+    ctx.beginPath();
+    ctx.arc(ex, ey, 6 + u * 54, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Hostile targets
+  ctx.fillStyle = '#facc15';
+  ctx.beginPath();
+  ctx.arc(ex, ey, 8, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function drawBreakerPreview(ctx, t) {
-  const w = 240;
   const cx = 120;
   const cy = 104;
-  ctx.clearRect(0, 0, w, w);
+  ctx.clearRect(0, 0, 240, 240);
 
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
   ctx.lineWidth = 2;
@@ -482,13 +637,10 @@ function drawBreakerPreview(ctx, t) {
     const step = (Math.PI * 2) / rd.n;
     ctx.strokeStyle = rd.col;
     ctx.lineWidth = 9;
-    ctx.lineCap = 'butt';
     for (let i = 0; i < rd.n; i++) {
       if (rd.n === 10 && i % 4 === 0) continue;
-      const a1 = i * step + t * rd.speed + 0.08;
-      const a2 = (i + 1) * step + t * rd.speed - 0.08;
       ctx.beginPath();
-      ctx.arc(cx, cy, rd.r, a1, a2);
+      ctx.arc(cx, cy, rd.r, i * step + t * rd.speed + 0.08, (i + 1) * step + t * rd.speed - 0.08);
       ctx.stroke();
     }
   }
@@ -512,15 +664,10 @@ function drawBreakerPreview(ctx, t) {
 
   const bRad = 46 + Math.abs(Math.sin(t * 2.8)) * 24;
   const bAng = pAng + Math.sin(t * 2.8) * 0.4;
-  const bx = cx + Math.cos(bAng) * bRad;
-  const by = cy + Math.sin(bAng) * bRad;
   ctx.fillStyle = '#ffffff';
-  ctx.shadowColor = '#f472b6';
-  ctx.shadowBlur = 10;
   ctx.beginPath();
-  ctx.arc(bx, by, 5, 0, Math.PI * 2);
+  ctx.arc(cx + Math.cos(bAng) * bRad, cy + Math.sin(bAng) * bRad, 5, 0, Math.PI * 2);
   ctx.fill();
-  ctx.shadowBlur = 0;
 }
 
 function drawBastionPreview(ctx, t) {
@@ -530,12 +677,8 @@ function drawBastionPreview(ctx, t) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.beginPath();
-  ctx.moveTo(42, 46);
-  ctx.lineTo(188, 46);
-  ctx.lineTo(188, 106);
-  ctx.lineTo(54, 106);
-  ctx.lineTo(54, 160);
-  ctx.lineTo(175, 160);
+  ctx.moveTo(42, 46); ctx.lineTo(188, 46); ctx.lineTo(188, 106);
+  ctx.lineTo(54, 106); ctx.lineTo(54, 160); ctx.lineTo(175, 160);
   ctx.stroke();
 
   ctx.save();
@@ -546,32 +689,21 @@ function drawBastionPreview(ctx, t) {
   ctx.lineWidth = 3.5;
   ctx.beginPath();
   ctx.arc(120, 76, 15, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+  ctx.fill(); ctx.stroke();
   ctx.restore();
 
   const p = (t * 0.45) % 1;
   const ex = p < 0.5 ? 42 + (p * 2) * 146 : 188 - ((p - 0.5) * 2) * 134;
   const ey = p < 0.5 ? 46 : 106;
-
   if (Math.sin(t * 9) > 0.35) {
     ctx.strokeStyle = '#34d399';
     ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(120, 76);
-    ctx.lineTo(ex, ey);
-    ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(120, 76); ctx.lineTo(ex, ey); ctx.stroke();
   }
-
   ctx.fillStyle = '#f472b6';
-  ctx.beginPath();
-  ctx.arc(ex, ey, 8, 0, Math.PI * 2);
-  ctx.fill();
-
+  ctx.beginPath(); ctx.arc(ex, ey, 8, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#38bdf8';
-  ctx.beginPath();
-  ctx.arc(175, 160, 12, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.beginPath(); ctx.arc(175, 160, 12, 0, Math.PI * 2); ctx.fill();
 }
 
 function drawSnakePreview(ctx, t) {
@@ -594,14 +726,12 @@ function drawSnakePreview(ctx, t) {
     ctx.fill();
   }
 
-  const ox = 166;
-  const oy = 62;
   ctx.save();
   ctx.shadowColor = '#facc15';
   ctx.shadowBlur = 12;
   ctx.fillStyle = '#facc15';
   ctx.beginPath();
-  ctx.arc(ox, oy, 7 + Math.sin(t * 6) * 1.5, 0, Math.PI * 2);
+  ctx.arc(166, 62, 7 + Math.sin(t * 6) * 1.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
@@ -616,8 +746,7 @@ function drawCatBoxPreview(ctx, t) {
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.roundRect(84, 72, 72, 62, 6);
-  ctx.fill();
-  ctx.stroke();
+  ctx.fill(); ctx.stroke();
   ctx.beginPath();
   ctx.moveTo(84, 72); ctx.lineTo(74, 54); ctx.lineTo(166, 54); ctx.lineTo(156, 72);
   ctx.stroke();
@@ -639,14 +768,9 @@ function drawCatBoxPreview(ctx, t) {
   ctx.arc(0, 0, 16, 0, Math.PI * 2);
   ctx.fill(); ctx.stroke();
   ctx.fillStyle = '#f8fafc';
-  ctx.beginPath();
-  ctx.arc(-5, -2, 3, 0, Math.PI * 2);
-  ctx.arc(5, -2, 3, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.beginPath(); ctx.arc(-5, -2, 3, 0, Math.PI * 2); ctx.arc(5, -2, 3, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#f472b6';
-  ctx.beginPath();
-  ctx.arc(0, 3, 2.2, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 3, 2.2, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 }
 
@@ -654,124 +778,31 @@ function drawDarkMatterPreview(ctx, t) {
   ctx.clearRect(0, 0, 240, 240);
   const cx = 120;
   const cy = 104;
-
   ctx.strokeStyle = 'rgba(139, 92, 246, 0.25)';
   ctx.lineWidth = 1;
   for (let i = 0; i <= 6; i++) {
     const p = 32 + i * 29;
-    ctx.beginPath();
-    ctx.moveTo(32, p);
-    ctx.quadraticCurveTo(cx, p + (cy - p) * 0.35, 208, p);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(p, 24);
-    ctx.quadraticCurveTo(p + (cx - p) * 0.35, cy, p, 178);
-    ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(32, p); ctx.quadraticCurveTo(cx, p + (cy - p) * 0.35, 208, p); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(p, 24); ctx.quadraticCurveTo(p + (cx - p) * 0.35, cy, p, 178); ctx.stroke();
   }
-
   for (let k = 0; k < 4; k++) {
     const a = t * (2.2 + k * 0.3) + k * 1.57;
     const rad = 34 + (k % 2) * 18;
-    const sx = cx + Math.cos(a) * rad;
-    const sy = cy + Math.sin(a) * rad * 0.78;
     ctx.fillStyle = k === 0 ? '#facc15' : '#38bdf8';
-    ctx.beginPath();
-    ctx.arc(sx, sy, 4.5, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.beginPath(); ctx.arc(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad * 0.78, 4.5, 0, Math.PI * 2); ctx.fill();
   }
-
   ctx.save();
   ctx.shadowColor = '#a78bfa';
   ctx.shadowBlur = 16;
   ctx.fillStyle = '#020206';
   ctx.strokeStyle = '#c4b5fd';
   ctx.lineWidth = 2.8;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 18, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, 18, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.restore();
-}
-
-function drawFracturePreview(ctx, t) {
-  ctx.clearRect(0, 0, 240, 240);
-
-  // Rippling fluid basin at bottom
-  ctx.fillStyle = 'rgba(56, 189, 248, 0.26)';
-  ctx.beginPath();
-  ctx.moveTo(26, 174);
-  for (let x = 26; x <= 214; x += 12) {
-    const y = 148 + Math.sin(x * 0.08 + t * 4.2) * 4;
-    ctx.lineTo(x, y);
-  }
-  ctx.lineTo(214, 174);
-  ctx.closePath();
-  ctx.fill();
-
-  // Rhythmic blast / collapse cycle
-  const cyc = (t * 0.55) % 1;
-  const blast = cyc > 0.55 ? Math.min(1, (cyc - 0.55) / 0.35) : 0;
-  const ease = blast * blast;
-
-  // Destructible tower blocks (wood beams + stone blocks + red explosive)
-  const blocks = [
-    { x: 74, y: 122, w: 32, h: 24, col: '#94a3b8', dx: -16, dy: 4, rot: -0.35 },
-    { x: 134, y: 122, w: 32, h: 24, col: '#94a3b8', dx: 18, dy: 6, rot: 0.4 },
-    { x: 68, y: 98, w: 104, h: 16, col: '#fb923c', dx: 4, dy: 18, rot: 0.16 },
-    { x: 84, y: 66, w: 28, h: 28, col: '#fb923c', dx: -26, dy: -10, rot: -0.75 },
-    { x: 128, y: 66, w: 28, h: 28, col: '#e2e8f0', dx: 24, dy: -14, rot: 0.65 },
-  ];
-
-  for (const b of blocks) {
-    ctx.save();
-    const bx = b.x + b.w * 0.5 + b.dx * ease;
-    const by = b.y + b.h * 0.5 + b.dy * ease;
-    ctx.translate(bx, by);
-    ctx.rotate(b.rot * ease);
-    ctx.fillStyle = `${b.col}33`;
-    ctx.strokeStyle = b.col;
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.roundRect(-b.w * 0.5, -b.h * 0.5, b.w, b.h, 4);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // Explosive charge & radial blast ring + fire particles
-  if (blast === 0) {
-    const pulse = 0.7 + 0.3 * Math.sin(t * 14);
-    ctx.save();
-    ctx.shadowColor = '#ef4444';
-    ctx.shadowBlur = 14;
-    ctx.fillStyle = `rgba(239, 68, 68, ${pulse})`;
-    ctx.beginPath();
-    ctx.arc(120, 82, 9, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  } else {
-    const ringR = 14 + blast * 62;
-    ctx.strokeStyle = `rgba(251, 146, 60, ${1 - blast})`;
-    ctx.lineWidth = 4 * (1 - blast) + 1;
-    ctx.beginPath();
-    ctx.arc(120, 92, ringR, 0, Math.PI * 2);
-    ctx.stroke();
-
-    for (let k = 0; k < 8; k++) {
-      const ang = (k / 8) * Math.PI * 2 + 0.3;
-      const dist = 10 + blast * 50;
-      ctx.fillStyle = k % 2 === 0 ? `rgba(250, 204, 21, ${1 - blast})` : `rgba(249, 115, 22, ${1 - blast})`;
-      ctx.beginPath();
-      ctx.arc(120 + Math.cos(ang) * dist, 92 + Math.sin(ang) * dist, 3.8 * (1 - blast * 0.5), 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
 }
 
 function drawSlingPreview(ctx, t) {
   ctx.clearRect(0, 0, 240, 240);
-
-  // Anchor star
   const ax = 106;
   const ay = 64;
   ctx.save();
@@ -780,30 +811,20 @@ function drawSlingPreview(ctx, t) {
   ctx.fillStyle = '#090f1d';
   ctx.strokeStyle = '#22d3ee';
   ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.arc(ax, ay, 13, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+  ctx.beginPath(); ctx.arc(ax, ay, 13, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.fillStyle = '#e0f2fe';
-  ctx.beginPath();
-  ctx.arc(ax, ay, 4.5, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.beginPath(); ctx.arc(ax, ay, 4.5, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 
-  // Golden Boost Gate on right
   ctx.save();
   ctx.shadowColor = '#facc15';
   ctx.shadowBlur = 12;
   ctx.strokeStyle = '#facc15';
   ctx.lineWidth = 4;
   ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(186, 56);
-  ctx.lineTo(186, 134);
-  ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(186, 56); ctx.lineTo(186, 134); ctx.stroke();
   ctx.restore();
 
-  // Pendulum swing -> supersonic release loop
   const ph = (t * 0.9) % 1;
   let px;
   let py;
@@ -812,23 +833,15 @@ function drawSlingPreview(ctx, t) {
     const ang = 2.35 - u * 1.9;
     px = ax + Math.cos(ang) * 68;
     py = ay + Math.sin(ang) * 68;
-
-    // Grapple energy tether
     ctx.strokeStyle = 'rgba(34, 211, 238, 0.85)';
     ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(ax, ay);
-    ctx.lineTo(px, py);
-    ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(px, py); ctx.stroke();
   } else {
     const u = (ph - 0.65) / 0.35;
-    const sx = ax + Math.cos(0.45) * 68;
-    const sy = ay + Math.sin(0.45) * 68;
-    px = sx + u * 66;
-    py = sy - u * 26 + u * u * 14;
+    px = ax + Math.cos(0.45) * 68 + u * 66;
+    py = ay + Math.sin(0.45) * 68 - u * 26 + u * u * 14;
   }
 
-  // Comet trail
   for (let j = 8; j >= 0; j--) {
     const tp = Math.max(0, ph - j * 0.025);
     let tx;
@@ -844,25 +857,82 @@ function drawSlingPreview(ctx, t) {
     }
     ctx.fillStyle = ph >= 0.65 ? '#facc15' : '#22d3ee';
     ctx.globalAlpha = ((8 - j) / 8) * 0.85;
-    ctx.beginPath();
-    ctx.arc(tx, ty, j === 0 ? 7 : 4.2 * ((8 - j) / 8), 0, Math.PI * 2);
-    ctx.fill();
+    ctx.beginPath(); ctx.arc(tx, ty, j === 0 ? 7 : 4.2 * ((8 - j) / 8), 0, Math.PI * 2); ctx.fill();
   }
   ctx.globalAlpha = 1;
+}
+
+function drawSaucerPreview(ctx, t) {
+  ctx.clearRect(0, 0, 240, 240);
+
+  // Horizon cyber-ridge
+  ctx.strokeStyle = 'rgba(163, 230, 53, 0.38)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(20, 166);
+  ctx.lineTo(68, 146);
+  ctx.lineTo(124, 164);
+  ctx.lineTo(176, 142);
+  ctx.lineTo(220, 166);
+  ctx.stroke();
+
+  // Swooping Neon Flying Saucer
+  const ux = 120 + Math.sin(t * 2.2) * 52;
+  const uy = 84 + Math.cos(t * 3.1) * 24;
+
+  // Twin laser zap cycling onto saucer!
+  const zap = Math.sin(t * 5.2) > 0.45;
+  if (zap) {
+    ctx.save();
+    ctx.shadowColor = '#a3e635';
+    ctx.shadowBlur = 14;
+    ctx.strokeStyle = '#a3e635';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(46, 182); ctx.lineTo(ux, uy);
+    ctx.moveTo(194, 182); ctx.lineTo(ux, uy);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.translate(ux, uy);
+  ctx.rotate(Math.cos(t * 2.2) * 0.16);
+  ctx.shadowColor = zap ? '#a3e635' : '#38bdf8';
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = '#a5f3fc';
+  ctx.beginPath();
+  ctx.ellipse(0, -6, 16, 11, 0, Math.PI, 0);
+  ctx.fill();
+  ctx.fillStyle = '#090f1d';
+  ctx.strokeStyle = zap ? '#bef264' : '#38bdf8';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 30, 11, 0, 0, Math.PI * 2);
+  ctx.fill(); ctx.stroke();
+  ctx.restore();
+
+  // Crosshair reticle
+  ctx.strokeStyle = 'rgba(190, 242, 100, 0.72)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(ux, uy, 22, 0, Math.PI * 2);
+  ctx.stroke();
 }
 
 function tick(now) {
   const t = now * 0.001;
   drawBg(t);
   for (const p of previews) {
-    if (p.type === 'orbital') drawOrbitalPreview(p.ctx, t);
+    if (p.type === 'orbital') drawOrbitalPreview(p.ctx, t, p.w, p.h);
+    else if (p.type === 'overdrive') drawOverdrivePreview(p.ctx, t, p.w, p.h);
     else if (p.type === 'breaker') drawBreakerPreview(p.ctx, t);
     else if (p.type === 'bastion') drawBastionPreview(p.ctx, t);
     else if (p.type === 'snake') drawSnakePreview(p.ctx, t);
     else if (p.type === 'catbox') drawCatBoxPreview(p.ctx, t);
     else if (p.type === 'darkmatter') drawDarkMatterPreview(p.ctx, t);
-    else if (p.type === 'fracture') drawFracturePreview(p.ctx, t);
     else if (p.type === 'sling') drawSlingPreview(p.ctx, t);
+    else if (p.type === 'saucer') drawSaucerPreview(p.ctx, t);
   }
   requestAnimationFrame(tick);
 }

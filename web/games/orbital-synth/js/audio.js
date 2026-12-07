@@ -2,6 +2,8 @@
 // Zero external dependencies: 5 studio-voiced instruments, stereo ping-pong delay,
 // algorithmic hall reverb, master compressor, live analyser, and WAV export.
 
+import { unlockIOSAudio, attachAudioUnlock } from '../../../js/ios-audio.js';
+
 export const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
 export const SCALES = {
@@ -146,27 +148,25 @@ export class SynthEngine {
     this.recRight = [];
     this.tapNode = null;
     this.workletReady = false;
+    attachAudioUnlock(() => this.ensureStarted());
   }
 
   async ensureStarted() {
+    let created = false;
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
       this.ctx = new AudioCtx();
       this._buildGraph();
+      created = true;
+    }
+    // Synchronously unlock iOS audio BEFORE any await so Safari keeps user activation!
+    unlockIOSAudio(this.ctx);
+    if (created) {
       await this._setupRecorderTap();
     }
-    if (this.ctx.state === 'suspended') {
-      await this.ctx.resume();
-    }
-    // iOS Safari unlock nudge (silent 1-frame buffer)
-    try {
-      const buf = this.ctx.createBuffer(1, 1, 22050);
-      const src = this.ctx.createBufferSource();
-      src.buffer = buf;
-      src.connect(this.ctx.destination);
-      src.start(0);
-    } catch {
-      // Ignore if already unlocked
+    if (this.ctx.state !== 'running') {
+      await this.ctx.resume().catch(() => {});
     }
   }
 

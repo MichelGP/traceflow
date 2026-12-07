@@ -1,11 +1,14 @@
 // Procedural Web Audio FX for Neon Bastion tower defense.
 
+import { unlockIOSAudio, attachAudioUnlock } from '../../../js/ios-audio.js';
+
 export class BastionAudio {
   constructor() {
     this.ctx = null;
     this.master = null;
     this.muted = false;
     this.voices = 0;
+    attachAudioUnlock(() => this.unlock());
   }
 
   unlock() {
@@ -21,14 +24,7 @@ export class BastionAudio {
       this.master.connect(this.ctx.destination);
       this.bus = comp;
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
-    try {
-      const b = this.ctx.createBuffer(1, 1, 22050);
-      const s = this.ctx.createBufferSource();
-      s.buffer = b;
-      s.connect(this.ctx.destination);
-      s.start(0);
-    } catch { /* ignore */ }
+    unlockIOSAudio(this.ctx);
   }
 
   setMuted(m) {
