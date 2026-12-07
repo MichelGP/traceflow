@@ -1,124 +1,266 @@
-// Tower definitions, tactical grid path, and wave generator for Neon Bastion.
+// Neon Bastion (Phone-Optimized Overdrive Edition) — Procedural Portrait Maps,
+// Full 6-Weapon Overdrive Arsenal, 7 Enemy Classes & Killstreak Announcer Ladder.
 
-export const COLS = 9;
-export const ROWS = 12;
-export const CELL = 64;
-export const WORLD_W = COLS * CELL; // 576
-export const WORLD_H = ROWS * CELL; // 768
+export const COLS = 11;
+export const ROWS = 15;
+export const CELL = 52;
+export const WORLD_W = COLS * CELL; // 572
+export const WORLD_H = ROWS * CELL; // 780
 
-// Winding portrait lane with rich multi-lane chokepoints in rows 3-4 and 6-7.
-export const PATH_CELLS = [
-  [1, 0], [1, 1], [1, 2],
-  [2, 2], [3, 2], [4, 2], [5, 2], [6, 2], [7, 2],
-  [7, 3], [7, 4], [7, 5],
-  [6, 5], [5, 5], [4, 5], [3, 5], [2, 5], [1, 5],
-  [1, 6], [1, 7], [1, 8],
-  [2, 8], [3, 8], [4, 8], [5, 8], [6, 8], [7, 8],
-  [7, 9], [7, 10],
-  [6, 10], [5, 10], [4, 10],
-];
+function randInt(min, max) {
+  return min + Math.floor(Math.random() * (max - min + 1));
+}
 
+function expandWaypoints(corners) {
+  const cells = [];
+  for (let i = 0; i < corners.length; i++) {
+    const [cx, cy] = corners[i];
+    if (i === 0) {
+      cells.push([cx, cy]);
+      continue;
+    }
+    const [px, py] = corners[i - 1];
+    const dx = Math.sign(cx - px);
+    const dy = Math.sign(cy - py);
+    let x = px;
+    let y = py;
+    while (x !== cx || y !== cy) {
+      x += dx;
+      y += dy;
+      cells.push([x, y]);
+    }
+  }
+  return cells;
+}
+
+// Procedurally generates a fresh, balanced 11x15 portrait tactical map on every match!
+export function generatePortraitMap() {
+  const archetype = randInt(0, 2);
+
+  if (archetype === 0) {
+    // Archetype 1: Serpent Switchbacks (randomized horizontal sweeps & chokepoints)
+    const flip = Math.random() < 0.5;
+    const L = flip ? randInt(8, 9) : randInt(1, 2);
+    const R = flip ? randInt(1, 2) : randInt(8, 9);
+    const mid = randInt(4, 6);
+    const r1 = randInt(2, 3);
+    const r2 = r1 + randInt(3, 4);
+    const r3 = r2 + randInt(3, 4);
+    const r4 = Math.min(13, r3 + randInt(2, 3));
+    const coreX = randInt(3, 7);
+
+    return {
+      name: 'Serpent Switchback',
+      lanes: [
+        expandWaypoints([
+          [L, 0], [L, r1], [R, r1], [R, r2], [L, r2],
+          [L, r3], [R, r3], [R, r4], [coreX, r4], [coreX, 14],
+        ]),
+      ],
+    };
+  }
+
+  if (archetype === 1) {
+    // Archetype 2: Dual-Front Portrait Flanks (two top portals converge around a central fortress island!)
+    const lx = randInt(1, 2);
+    const rx = randInt(8, 9);
+    const coreX = randInt(4, 6);
+    const rSplit = randInt(2, 3);
+    const rMid = randInt(6, 7);
+    const rMerge = randInt(10, 11);
+    const innerL = Math.min(coreX - 1, lx + randInt(2, 3));
+    const innerR = Math.max(coreX + 1, rx - randInt(2, 3));
+
+    return {
+      name: 'Twin Flanks',
+      lanes: [
+        expandWaypoints([
+          [lx, 0], [lx, rSplit], [innerL, rSplit], [innerL, rMid],
+          [lx, rMid], [lx, rMerge], [coreX, rMerge], [coreX, 14],
+        ]),
+        expandWaypoints([
+          [rx, 0], [rx, rSplit], [innerR, rSplit], [innerR, rMid],
+          [rx, rMid], [rx, rMerge], [coreX, rMerge], [coreX, 14],
+        ]),
+      ],
+    };
+  }
+
+  // Archetype 3: Perimeter Coil (sweeps outer rim then twists through central killzone)
+  const flip = Math.random() < 0.5;
+  const startX = randInt(4, 6);
+  const edgeA = flip ? 9 : 1;
+  const edgeB = flip ? 1 : 9;
+  const innerA = flip ? 7 : 3;
+  const innerB = flip ? 3 : 7;
+  const rTop = randInt(1, 2);
+  const rLow = randInt(11, 12);
+  const rMidHi = randInt(4, 5);
+  const rMidLo = randInt(8, 9);
+
+  return {
+    name: 'Core Coil',
+    lanes: [
+      expandWaypoints([
+        [startX, 0], [startX, rTop], [edgeA, rTop], [edgeA, rLow],
+        [innerA, rLow], [innerA, rMidHi], [edgeB, rMidHi], [edgeB, rMidLo],
+        [innerB, rMidLo], [innerB, 13], [startX, 13], [startX, 14],
+      ]),
+    ],
+  };
+}
+
+export const PATH_CELLS = generatePortraitMap().lanes[0];
+
+// Full 6-Weapon Overdrive Arsenal (phone-tuned ranges for 11x15 portrait grid)
 export const TOWER_DEFS = {
   pulse: {
     id: 'pulse',
-    name: 'Pulse',
+    name: 'Pulse Flak',
+    short: 'Pulse',
     color: '#38bdf8',
-    cost: 40,
-    upgradeBase: 45,
-    damage: 16,
-    range: 142,
-    fireRate: 0.42,
-    splash: 0,
-    slow: 0,
-    pierceArmor: false,
-  },
-  frost: {
-    id: 'frost',
-    name: 'Frost',
-    color: '#a78bfa',
-    cost: 55,
+    cost: 45,
     upgradeBase: 55,
-    damage: 10,
+    damage: 16,
     range: 138,
-    fireRate: 0.78,
-    splash: 48,
-    slow: 0.48,
-    pierceArmor: false,
+    fireRate: 0.30,
+    splash: 0, // Flak burst at Lv.3+
   },
-  nova: {
-    id: 'nova',
-    name: 'Nova',
-    color: '#fb923c',
-    cost: 75,
-    upgradeBase: 75,
-    damage: 30,
-    range: 150,
-    fireRate: 1.22,
-    splash: 76,
-    slow: 0,
-    pierceArmor: false,
-  },
-  prism: {
-    id: 'prism',
-    name: 'Prism',
-    color: '#34d399',
-    cost: 95,
-    upgradeBase: 90,
-    damage: 62,
-    range: 225,
-    fireRate: 1.42,
+  laser: {
+    id: 'laser',
+    name: 'Helios Laser',
+    short: 'Laser',
+    color: '#f43f5e',
+    cost: 90,
+    upgradeBase: 100,
+    damage: 38, // Ramping DPS up to 2.5x while locked!
+    range: 162,
+    fireRate: 0.05,
     splash: 0,
-    slow: 0,
-    pierceArmor: true,
+  },
+  rocket: {
+    id: 'rocket',
+    name: 'Valkyrie Rockets',
+    short: 'Rocket',
+    color: '#fb923c',
+    cost: 115,
+    upgradeBase: 120,
+    damage: 46,
+    range: 215,
+    fireRate: 1.62,
+    splash: 68,
+    salvo: 2,
+  },
+  grenade: {
+    id: 'grenade',
+    name: 'Cluster Mortar',
+    short: 'Mortar',
+    color: '#a3e635',
+    cost: 100,
+    upgradeBase: 105,
+    damage: 38,
+    range: 174,
+    fireRate: 1.5,
+    splash: 58,
+    clusters: 3,
+  },
+  drone: {
+    id: 'drone',
+    name: 'Drone Hangar',
+    short: 'Drone',
+    color: '#c084fc',
+    cost: 135,
+    upgradeBase: 130,
+    damage: 17,
+    range: 225,
+    fireRate: 0.36,
+    drones: 2,
+  },
+  emp: {
+    id: 'emp',
+    name: 'Cryo-EMP Coil',
+    short: 'EMP',
+    color: '#22d3ee',
+    cost: 80,
+    upgradeBase: 85,
+    damage: 14,
+    range: 132,
+    fireRate: 1.2,
+    splash: 132,
+    slow: 0.44,
+    vuln: 1.24,
   },
 };
 
 export const ENEMY_DEFS = {
-  drone:    { name: 'Drone',       color: '#38bdf8', hp: 50,  speed: 75,  reward: 7,  radius: 13, armor: 0,    regen: 0,  coreDmg: 1 },
-  dasher:   { name: 'Dasher',      color: '#f472b6', hp: 35,  speed: 126, reward: 8,  radius: 11, armor: 0,    regen: 0,  coreDmg: 1 },
-  tank:     { name: 'Tank',        color: '#fb923c', hp: 158, speed: 50,  reward: 14, radius: 17, armor: 0.42, regen: 0,  coreDmg: 2 },
-  shielder: { name: 'Shielder',    color: '#c084fc', hp: 105, speed: 66,  reward: 12, radius: 15, armor: 0.22, regen: 8,  coreDmg: 2 },
-  boss:     { name: 'Sector Boss', color: '#fb7185', hp: 690, speed: 42,  reward: 55, radius: 22, armor: 0.38, regen: 14, coreDmg: 5 },
+  swarmer:    { name: 'Swarmer',     color: '#38bdf8', hp: 44,   shield: 0,   speed: 105, reward: 5,  radius: 8,    armor: 0,    regen: 0,  coreDmg: 1, split: 0 },
+  striker:    { name: 'Striker',     color: '#60a5fa', hp: 86,   shield: 0,   speed: 82,  reward: 8,  radius: 10,   armor: 0.14, regen: 0,  coreDmg: 1, split: 0 },
+  sprinter:   { name: 'Phase Dart',  color: '#f472b6', hp: 66,   shield: 0,   speed: 136, reward: 9,  radius: 9,    armor: 0,    regen: 0,  coreDmg: 1, split: 0, dash: true },
+  shielder:   { name: 'Aegis Core',  color: '#22d3ee', hp: 118,  shield: 140, speed: 70,  reward: 13, radius: 12,   armor: 0.18, regen: 8,  coreDmg: 2, split: 0 },
+  splitter:   { name: 'Hydra Pod',   color: '#a3e635', hp: 164,  shield: 0,   speed: 66,  reward: 14, radius: 13,   armor: 0.14, regen: 0,  coreDmg: 2, split: 3 },
+  juggernaut: { name: 'Juggernaut',  color: '#fb923c', hp: 350,  shield: 80,  speed: 52,  reward: 20, radius: 15,   armor: 0.44, regen: 0,  coreDmg: 3, split: 0 },
+  boss:       { name: 'Dreadnought', color: '#f43f5e', hp: 2050, shield: 680, speed: 42,  reward: 90, radius: 20,   armor: 0.40, regen: 22, coreDmg: 6, split: 0 },
 };
 
+export const STREAK_TIERS = [
+  { count: 2,  label: 'DOUBLE KILL',   color: '#38bdf8', nukeGain: 2,   bonusPts: 60 },
+  { count: 4,  label: 'MULTI KILL',    color: '#a3e635', nukeGain: 4.5, bonusPts: 150 },
+  { count: 7,  label: 'MEGA KILL',     color: '#facc15', nukeGain: 7.5, bonusPts: 320 },
+  { count: 10, label: 'ULTRA KILL',    color: '#fb923c', nukeGain: 11,  bonusPts: 600 },
+  { count: 14, label: 'MONSTER KILL',  color: '#f43f5e', nukeGain: 15,  bonusPts: 1000 },
+  { count: 18, label: 'OVERDRIVE!',    color: '#e879f9', nukeGain: 20,  bonusPts: 1600 },
+  { count: 24, label: 'ANNIHILATION!', color: '#f97316', nukeGain: 26,  bonusPts: 2500 },
+  { count: 32, label: 'CATACLYSM!!',   color: '#22d3ee', nukeGain: 36,  bonusPts: 4000 },
+];
+
 export function waveClearBonus(waveNum) {
-  return 12 + waveNum * 2;
+  return 16 + waveNum * 3;
 }
 
-export function buildWaveQueue(waveNum) {
-  const scale = Math.pow(1.18, waveNum - 1) + (waveNum > 10 ? (waveNum - 10) * 0.26 : 0);
-  const list = [];
+export function buildWaveQueue(waveNum, laneCount = 1) {
+  const scale = Math.pow(1.18, waveNum - 1)
+    * (waveNum >= 10 ? 1.14 : 1)
+    * (waveNum >= 15 ? 1.2 : 1);
 
-  const pushGroup = (kind, count, spacing) => {
+  const q = [];
+  let alt = waveNum % Math.max(1, laneCount);
+  const push = (kind, count, spacing) => {
     for (let i = 0; i < count; i++) {
-      list.push({ kind, scale, delay: spacing });
+      const lane = laneCount > 1 ? (alt++ % laneCount) : 0;
+      q.push({ kind, scale, delay: spacing, lane });
     }
   };
 
   if (waveNum === 1) {
-    pushGroup('drone', 8, 0.85);
+    push('swarmer', 10, 0.52);
+    push('striker', 5, 0.65);
   } else if (waveNum === 2) {
-    pushGroup('drone', 8, 0.72);
-    pushGroup('dasher', 4, 0.55);
+    push('striker', 8, 0.52);
+    push('swarmer', 14, 0.3);
+    push('sprinter', 5, 0.4);
   } else if (waveNum === 3) {
-    pushGroup('drone', 6, 0.65);
-    pushGroup('tank', 3, 1.15);
-    pushGroup('drone', 5, 0.6);
+    push('sprinter', 10, 0.32);
+    push('shielder', 5, 0.72);
+    push('swarmer', 12, 0.25);
   } else if (waveNum === 4) {
-    pushGroup('dasher', 12, 0.42);
-    pushGroup('shielder', 4, 0.85);
+    push('splitter', 6, 0.68);
+    push('juggernaut', 3, 1.0);
+    push('sprinter', 10, 0.3);
   } else if (waveNum % 5 === 0) {
-    pushGroup('shielder', 4 + Math.floor(waveNum / 5), 0.7);
-    pushGroup('tank', 3 + Math.floor(waveNum / 5), 0.95);
-    pushGroup('boss', 1 + Math.floor((waveNum - 1) / 15), 1.8);
-    pushGroup('dasher', 6, 0.4);
+    const bossCount = 1 + Math.floor((waveNum - 1) / 10);
+    push('swarmer', 18 + waveNum * 2, 0.19);
+    push('shielder', 4 + Math.floor(waveNum / 3), 0.55);
+    push('juggernaut', 3 + Math.floor(waveNum / 3), 0.78);
+    push('boss', bossCount, 2.0);
+    push('splitter', 5 + Math.floor(waveNum / 4), 0.58);
+    push('sprinter', 10 + waveNum, 0.24);
   } else {
-    const baseCount = 8 + Math.min(18, waveNum * 2);
-    for (let i = 0; i < baseCount; i++) {
-      const r = (i + waveNum) % 4;
-      const kind = r === 0 ? 'drone' : r === 1 ? 'dasher' : r === 2 ? 'tank' : 'shielder';
-      list.push({ kind, scale, delay: kind === 'dasher' ? 0.38 : 0.62 });
-    }
+    const swarmN = 14 + Math.min(28, waveNum * 2);
+    push('swarmer', Math.floor(swarmN * 0.55), 0.2);
+    push('shielder', 3 + Math.floor(waveNum / 2), 0.55);
+    push('splitter', 3 + Math.floor(waveNum / 2), 0.58);
+    push('juggernaut', 2 + Math.floor(waveNum / 3), 0.85);
+    push('sprinter', Math.floor(swarmN * 0.45), 0.24);
   }
-  return list;
+  return q;
 }

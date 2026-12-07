@@ -5,7 +5,7 @@ A phone-first, zero-dependency **4x4 browser game arcade** served from a single 
 ## Mobile 4x4 Arcade (10 / 16 Slots)
 
 1. **Slot 01 - Core Breaker** (`/games/core-breaker/`): Phone-first 360° circular Arkanoid with a one-thumb bottom orbital dial, 8 rotating concentric sectors, 5 radial power-ups, combo synth chimes, and Top 10 leaderboard.
-2. **Slot 02 - Neon Bastion** (`/games/neon-bastion/`): Phone-first tactical tower defense with 4 upgradeable synth turrets (Pulse, Frost, Nova, Prism), balanced Auto-Wave mode with momentum & wave-clear bonuses, 15 waves + Endless, and Top 10 leaderboard.
+2. **Slot 02 - Neon Bastion** (`/games/neon-bastion/`): Phone-optimized Overdrive tower defense with fresh procedural portrait maps on every match (`↻` reroll before Wave 1), all 6 Overdrive weapons (Pulse Flak, Helios Laser, Valkyrie Rockets, Cluster Mortar, Drone Hangar, Cryo-EMP Coil), 7 enemy classes, Killstreak Announcer, localized **☢ Neon Nuke**, 20 waves + Endless, and Top 10 leaderboard.
 3. **Slot 03 - Pulse Snake** (`/games/pulse-snake/`): Smooth 60 FPS interpolated neon serpent with buffered swipe-anywhere controls, bottom D-pad, Warp/Classic wall modes, Golden Overdrive Orbs, and Top 10 leaderboard.
 4. **Slot 04 - Out of the Box** (`/games/out-of-the-box/`): Keep increasingly mischievous neon cats out of a cardboard box by booping them back, slamming the lid, and deploying Laser Dot & Neon Yarn distractions.
 5. **Slot 05 - Dark Matter** (`/games/dark-matter/`): Blackmatter singularity physics game & Zen Galaxy sandbox with a warped spacetime lattice, star-fusion supernovas, antimatter slingshots, Dark Energy Shockwaves, and cosmic synth drones.
@@ -19,13 +19,18 @@ A phone-first, zero-dependency **4x4 browser game arcade** served from a single 
 ## Desktop Editions (`🖥️ Desktop` Hub)
 
 1. **Orbital Synth** (`/games/orbital-synth/`): Full desktop gravity-driven generative music studio with 5 procedural Web Audio instruments, 8 Harmony Puzzles, saved patch library, keyboard shortcuts, and stereo `.wav` export.
-2. **Neon Bastion: Overdrive** (`/games/neon-bastion-desktop/`): Widescreen desktop command tower defense with 6 heavy weapons (Pulse Flak, Helios Laser, Valkyrie Homing Rockets, Cluster Grenade Mortar, Autonomous Weaponized Drone Hangar, Cryo-EMP Coil), 20 waves + Endless, balanced Auto-Wave, Killstreak Announcer Ladder, and the **☢ Neon Nuke**.
+2. **Neon Bastion: Overdrive** (`/games/neon-bastion-desktop/`): Widescreen desktop command tower defense with fresh procedural dual-front battlefields on every match (`[M]` / `↻ MAP` reroll before Wave 1), 6 heavy weapons (Pulse Flak, Helios Laser, Valkyrie Homing Rockets, Cluster Grenade Mortar, Autonomous Weaponized Drone Hangar, Cryo-EMP Coil), 20 waves + Endless, balanced Auto-Wave, Killstreak Announcer Ladder, and the **☢ Neon Nuke**.
 
 ## Persistent Global Scoreboard & Zero-Account Tag Claiming
 
 - Every arcade game shares a persistent player tag stored locally and editable right from the `/` launcher bar or any game-over score form — type your own callsign or tap `🎲` to roll a random arcade name instantly.
 - **Zero-Account Name Claiming (`🔒` / `✓`)**: Tap the lock icon beside your tag on `/` to claim your callsign on this device with zero email or password (`/api/names/claim`, `/api/names/verify`, `/api/names/<tag>`). You receive a short `TF-XXXX-XXXX-XXXX` link code to unlock the same tag on another phone or PC; claimed scores show a verified `✓` badge and prevent impersonation.
 - High scores persist server-side (`/api/scores` and `/api/scores/<slug>`), power live `#1` badges on the 4×4 launcher tiles, and are browsable in the `🏆 SCORES` Champions & per-game Top 10 modal.
+
+## SEO, AI/LLM Discovery & iPhone Home Screen App Icons
+
+- Search & AI indexing files served at root: `/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/llms-full.txt`, plus canonical URLs, Open Graph (`og-card.png`), Twitter Cards, and `WebSite`/`VideoGame` JSON-LD structured data across `/` and all 12 games.
+- Branded Traceflow neon icons (`/favicon.svg`, `/favicon.ico`, opaque `180×180` `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png`, and `/site.webmanifest`) for crisp browser tabs and iPhone Home Screen saving.
 
 ## Grafana LGTM Telemetry
 

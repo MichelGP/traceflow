@@ -478,6 +478,11 @@ func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore, nam
 	_ = mime.AddExtensionType(".js", "text/javascript; charset=utf-8")
 	_ = mime.AddExtensionType(".mjs", "text/javascript; charset=utf-8")
 	_ = mime.AddExtensionType(".css", "text/css; charset=utf-8")
+	_ = mime.AddExtensionType(".svg", "image/svg+xml")
+	_ = mime.AddExtensionType(".ico", "image/x-icon")
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json; charset=utf-8")
+	_ = mime.AddExtensionType(".xml", "application/xml; charset=utf-8")
+	_ = mime.AddExtensionType(".txt", "text/plain; charset=utf-8")
 
 	mux := http.NewServeMux()
 	chessRooms := NewChessRoomStore()

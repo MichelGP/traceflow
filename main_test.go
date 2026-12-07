@@ -64,6 +64,18 @@ func TestHealthAndEmbeddedArcadeAssets(t *testing.T) {
 		{"/js/silence.wav", "WAVE"},
 		{"/js/plaza.js", "drawOverdrivePreview"},
 		{"/js/telemetry.js", "trackEvent"},
+		// SEO, AI/LLM discovery, Favicon & iPhone Home Screen App Icons
+		{"/robots.txt", "https://traceflow.nl/sitemap.xml"},
+		{"/sitemap.xml", "https://traceflow.nl/games/cyber-chess/"},
+		{"/llms.txt", "Traceflow Arcade"},
+		{"/llms-full.txt", "Neon Pinball"},
+		{"/site.webmanifest", "apple-touch-icon.png"},
+		{"/favicon.svg", "<svg"},
+		{"/favicon.ico", ""},
+		{"/apple-touch-icon.png", "PNG"},
+		{"/icon-192.png", "PNG"},
+		{"/icon-512.png", "PNG"},
+		{"/og-card.png", "PNG"},
 		// Slot 01: Orbital Synth
 		{"/games/orbital-synth/", "ORBITAL SYNTH"},
 		{"/games/orbital-synth/styles.css", "100dvh"},
@@ -155,6 +167,21 @@ func TestHealthAndEmbeddedArcadeAssets(t *testing.T) {
 		if strings.HasSuffix(tc.path, ".js") {
 			if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "javascript") {
 				t.Fatalf("GET %s content-type = %q, want javascript", tc.path, ct)
+			}
+		}
+		if tc.path == "/favicon.svg" {
+			if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "image/svg+xml") {
+				t.Fatalf("GET %s content-type = %q, want image/svg+xml", tc.path, ct)
+			}
+		}
+		if tc.path == "/site.webmanifest" {
+			if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "manifest+json") {
+				t.Fatalf("GET %s content-type = %q, want manifest+json", tc.path, ct)
+			}
+		}
+		if tc.path == "/sitemap.xml" {
+			if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "xml") {
+				t.Fatalf("GET %s content-type = %q, want xml", tc.path, ct)
 			}
 		}
 	}

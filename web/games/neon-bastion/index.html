@@ -6,51 +6,96 @@
   <meta name="theme-color" content="#050811" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Neon Bastion — Traceflow Arcade</title>
+  <meta name="apple-mobile-web-app-title" content="Traceflow" />
+  <title>Neon Bastion — Phone Overdrive Tower Defense | Traceflow Arcade</title>
+  <meta name="description" content="Play Neon Bastion free on phone or desktop: procedural fresh maps every match, 6 Overdrive weapons (Flak, Helios Laser, Homing Rockets, Cluster Mortar, Drones, Cryo-EMP), Killstreaks, and Neon Nuke." />
+  <link rel="canonical" href="https://traceflow.nl/games/neon-bastion/" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/site.webmanifest" />
+  <meta property="og:site_name" content="Traceflow Arcade" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Neon Bastion — Phone Overdrive Tower Defense | Traceflow Arcade" />
+  <meta property="og:description" content="Play Neon Bastion free on phone or desktop: procedural fresh maps every match, 6 Overdrive weapons (Flak, Helios Laser, Homing Rockets, Cluster Mortar, Drones, Cryo-EMP), Killstreaks, and Neon Nuke." />
+  <meta property="og:url" content="https://traceflow.nl/games/neon-bastion/" />
+  <meta property="og:image" content="https://traceflow.nl/og-card.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Neon Bastion — Phone Overdrive Tower Defense | Traceflow Arcade" />
+  <meta name="twitter:description" content="Play Neon Bastion free on phone or desktop: procedural fresh maps every match, 6 Overdrive weapons (Flak, Helios Laser, Homing Rockets, Cluster Mortar, Drones, Cryo-EMP), Killstreaks, and Neon Nuke." />
+  <meta name="twitter:image" content="https://traceflow.nl/og-card.png" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Neon Bastion","url":"https://traceflow.nl/games/neon-bastion/","description":"Play Neon Bastion free on phone or desktop: procedural fresh maps every match, 6 Overdrive weapons (Flak, Helios Laser, Homing Rockets, Cluster Mortar, Drones, Cryo-EMP), Killstreaks, and Neon Nuke.","image":"https://traceflow.nl/og-card.png","genre":"Tower Defense","playMode":["SinglePlayer"],"applicationCategory":"Game","operatingSystem":"Any (iOS Safari, Android Chrome, Desktop Web Browser)","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@type":"Organization","name":"Traceflow Arcade","url":"https://traceflow.nl/"}}</script>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div class="td-shell">
-    <!-- Compact Top HUD -->
+    <!-- Compact Phone Top HUD -->
     <header class="hud-bar">
       <div class="hud-left">
         <a href="/" class="back-btn" title="Back to Traceflow Arcade" aria-label="Back to Traceflow Arcade">←</a>
         <div class="hud-stat">
           <span class="stat-lbl">WAVE</span>
-          <strong id="hud-wave">0/15</strong>
+          <strong id="hud-wave">0/20</strong>
         </div>
         <div class="hud-stat">
           <span class="stat-lbl">ENERGY</span>
-          <strong id="hud-gold" class="gold">110⚡</strong>
+          <strong id="hud-gold" class="gold">160⚡</strong>
         </div>
         <div class="hud-stat">
           <span class="stat-lbl">CORE</span>
-          <strong id="hud-lives" class="lives">15♥</strong>
+          <strong id="hud-lives" class="lives">18♥</strong>
         </div>
       </div>
 
       <div class="hud-right">
-        <button id="btn-speed" class="hud-btn mono" type="button" title="Toggle 1x / 2x speed">1×</button>
+        <button id="btn-nuke" class="nuke-btn" type="button" disabled title="Neon Nuke — charge via Killstreaks">
+          <span id="nuke-fill" class="nuke-fill"></span>
+          <span id="nuke-label" class="nuke-txt">☢ 0%</span>
+        </button>
+        <button id="btn-map" class="hud-btn mono" type="button" title="Generate new map before Wave 1">↻</button>
+        <button id="btn-speed" class="hud-btn mono" type="button" title="Cycle 1x / 2x / 3x speed">1×</button>
         <button id="btn-auto" class="hud-btn mono" type="button" title="Toggle Auto-Wave">AUTO</button>
-        <button id="btn-wave" class="hud-btn wave-btn" type="button" title="Send Next Wave">▶ Wave</button>
+        <button id="btn-wave" class="hud-btn wave-btn" type="button" title="Send Next Wave">▶</button>
         <button id="btn-mute" class="hud-btn" type="button" title="Mute / Unmute">🔊</button>
       </div>
     </header>
 
-    <!-- Main Tactical Canvas -->
+    <!-- Main Portrait Tactical Canvas -->
     <main class="stage-wrap">
       <canvas id="td-canvas"></canvas>
 
-      <!-- Selected Tower Upgrade/Sell Floating Bar -->
+      <!-- Killstreak Kinetic Banner -->
+      <div id="streak-banner" class="streak-banner hidden">
+        <span id="streak-kicker">KILLSTREAK</span>
+        <strong id="streak-title">MULTI KILL!</strong>
+      </div>
+
+      <!-- Nuke Targeting Prompt -->
+      <div id="nuke-prompt" class="nuke-prompt hidden">
+        ☢ TAP MAP TO DETONATE NEON NUKE (TAP ☢ TO CANCEL)
+      </div>
+
+      <!-- Floating Tower Inspector / Upgrade / Priority / Sell Bar -->
       <div id="tower-bar" class="tower-bar hidden">
-        <div class="tower-bar-info">
-          <strong id="sel-name">Pulse Lv.1</strong>
-          <span id="sel-stats">DMG 16 · RNG 138</span>
+        <div class="tower-bar-top">
+          <div class="tower-bar-info">
+            <strong id="sel-name">Pulse Flak Lv.1</strong>
+            <span id="sel-stats">DMG 16 · RNG 138 · 0 kills</span>
+          </div>
+          <button id="btn-deselect" class="tb-btn close" type="button" aria-label="Close">✕</button>
         </div>
-        <div class="tower-bar-actions">
-          <button id="btn-upgrade" class="tb-btn upgrade" type="button">▲ Upgrade</button>
-          <button id="btn-sell" class="tb-btn sell" type="button">Sell</button>
-          <button id="btn-deselect" class="tb-btn close" type="button">✕</button>
+        <div class="tower-bar-bottom">
+          <div class="prio-group" aria-label="Targeting priority">
+            <button class="prio-btn active" data-prio="first" type="button">1st</button>
+            <button class="prio-btn" data-prio="strong" type="button">Str</button>
+            <button class="prio-btn" data-prio="close" type="button">Cls</button>
+          </div>
+          <div class="tower-bar-actions">
+            <button id="btn-upgrade" class="tb-btn upgrade" type="button">▲ Upg</button>
+            <button id="btn-sell" class="tb-btn sell" type="button">Sell</button>
+          </div>
         </div>
       </div>
 
@@ -60,14 +105,14 @@
       <!-- Title / Victory / Game Over Overlay -->
       <div id="overlay" class="overlay">
         <div class="overlay-card">
-          <div id="ov-kicker" class="ov-kicker">TRACEFLOW ARCADE · SLOT 03</div>
+          <div id="ov-kicker" class="ov-kicker">TRACEFLOW ARCADE · SLOT 02</div>
           <h1 id="ov-title">NEON BASTION</h1>
-          <p id="ov-desc">Tap glowing grid tiles to build synth turrets along the cosmic lane. Upgrade towers to survive 15 escalating waves (and Endless mode).</p>
+          <p id="ov-desc">Fresh procedural map every match! Deploy all 6 Overdrive weapons — Flak, Helios Laser, Homing Rockets, Cluster Mortar, Gunship Drones &amp; Cryo-EMP — and chain Killstreaks for the <strong>☢ Neon Nuke</strong>.</p>
 
           <div id="ov-stats" class="ov-stats hidden">
             <div><span>SCORE</span><strong id="stat-score">0</strong></div>
             <div><span>WAVE</span><strong id="stat-wave">1</strong></div>
-            <div><span>DEFEATED</span><strong id="stat-kills">0</strong></div>
+            <div><span>KILLS</span><strong id="stat-kills">0</strong></div>
           </div>
 
           <form id="score-form" class="score-form hidden">
@@ -82,33 +127,37 @@
 
           <div class="ov-actions">
             <button id="btn-start" class="cta-btn" type="button">Defend the Core</button>
-            <button id="btn-endless" class="ghost-btn hidden" type="button">Continue Endless Mode →</button>
+            <button id="btn-endless" class="ghost-btn hidden" type="button">Continue Endless Overdrive →</button>
           </div>
         </div>
       </div>
     </main>
 
-    <!-- Bottom Thumb Tower Build Dock -->
-    <footer class="build-dock" aria-label="Build Towers">
+    <!-- Phone-Optimized 6-Weapon Overdrive Thumb Dock -->
+    <footer class="build-dock" aria-label="Build Overdrive Towers">
       <button class="build-card active" data-tower="pulse" type="button">
-        <span class="b-dot" style="background:#38bdf8"></span>
-        <span class="b-name">Pulse</span>
-        <span class="b-cost">40⚡</span>
+        <span class="b-top"><span class="b-dot" style="background:#38bdf8"></span><span class="b-name">Pulse</span></span>
+        <span class="b-cost">45⚡</span>
       </button>
-      <button class="build-card" data-tower="frost" type="button">
-        <span class="b-dot" style="background:#a78bfa"></span>
-        <span class="b-name">Frost</span>
-        <span class="b-cost">55⚡</span>
+      <button class="build-card" data-tower="laser" type="button">
+        <span class="b-top"><span class="b-dot" style="background:#f43f5e"></span><span class="b-name">Laser</span></span>
+        <span class="b-cost">90⚡</span>
       </button>
-      <button class="build-card" data-tower="nova" type="button">
-        <span class="b-dot" style="background:#fb923c"></span>
-        <span class="b-name">Nova</span>
-        <span class="b-cost">75⚡</span>
+      <button class="build-card" data-tower="rocket" type="button">
+        <span class="b-top"><span class="b-dot" style="background:#fb923c"></span><span class="b-name">Rocket</span></span>
+        <span class="b-cost">115⚡</span>
       </button>
-      <button class="build-card" data-tower="prism" type="button">
-        <span class="b-dot" style="background:#34d399"></span>
-        <span class="b-name">Prism</span>
-        <span class="b-cost">95⚡</span>
+      <button class="build-card" data-tower="grenade" type="button">
+        <span class="b-top"><span class="b-dot" style="background:#a3e635"></span><span class="b-name">Mortar</span></span>
+        <span class="b-cost">100⚡</span>
+      </button>
+      <button class="build-card" data-tower="drone" type="button">
+        <span class="b-top"><span class="b-dot" style="background:#c084fc"></span><span class="b-name">Drone</span></span>
+        <span class="b-cost">135⚡</span>
+      </button>
+      <button class="build-card" data-tower="emp" type="button">
+        <span class="b-top"><span class="b-dot" style="background:#22d3ee"></span><span class="b-name">EMP</span></span>
+        <span class="b-cost">80⚡</span>
       </button>
     </footer>
   </div>

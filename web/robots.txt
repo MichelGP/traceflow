@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /healthz
+
+Sitemap: https://traceflow.nl/sitemap.xml
+
+# AI / LLM structured site summaries:
+# https://traceflow.nl/llms.txt
+# https://traceflow.nl/llms-full.txt

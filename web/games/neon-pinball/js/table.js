@@ -106,11 +106,11 @@ export function createCyberGridTable() {
     { id: 'sling-r', x1: 316, y1: 520, x2: 266, y2: 614, kickSpeed: 540, flash: 0, color: '#38bdf8' },
   ];
 
-  // Tri-Core Reactive Pop Bumpers
+  // Tri-Core Reactive Pop Bumpers (asymmetrically staggered so rebounds never lock into symmetric horizontal loops)
   const bumpers = [
-    { id: 'b1', x: 142, y: 224, r: 24, kickSpeed: 540, points: 250, color: '#22d3ee', hitTimer: 0 },
-    { id: 'b2', x: 250, y: 224, r: 24, kickSpeed: 540, points: 250, color: '#e879f9', hitTimer: 0 },
-    { id: 'b3', x: 196, y: 304, r: 26, kickSpeed: 580, points: 400, color: '#facc15', hitTimer: 0 },
+    { id: 'b1', x: 134, y: 212, r: 24, kickSpeed: 545, points: 250, color: '#22d3ee', hitTimer: 0 },
+    { id: 'b2', x: 256, y: 236, r: 24, kickSpeed: 560, points: 250, color: '#e879f9', hitTimer: 0 },
+    { id: 'b3', x: 190, y: 310, r: 26, kickSpeed: 585, points: 400, color: '#facc15', hitTimer: 0 },
   ];
 
   // Top rollover lanes C - Y - B

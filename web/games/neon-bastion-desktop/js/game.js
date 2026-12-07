@@ -5,7 +5,7 @@
 
 import { OverdriveAudio } from './audio.js';
 import {
-  COLS, ROWS, CELL, WORLD_W, WORLD_H, LANE_PATHS,
+  COLS, ROWS, CELL, WORLD_W, WORLD_H, generateDualFrontMap,
   TOWER_DEFS, ENEMY_DEFS, STREAK_TIERS, buildWaveQueue, waveClearBonus,
 } from './waves.js';
 import { trackEvent, initGameTelemetry } from '../../../js/telemetry.js';
@@ -23,20 +23,20 @@ class NeonBastionOverdrive {
     this.ctx = this.canvas.getContext('2d');
     this.audio = new OverdriveAudio();
 
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     this.viewW = WORLD_W;
     this.viewH = WORLD_H;
     this.scale = 1;
     this.offsetX = 0;
     this.offsetY = 0;
+    this.mapCache = document.createElement('canvas');
 
-    // Dual-front paths & unified blocked-tile set
+    // Procedural dual-front paths & unified blocked-tile set (fresh every match!)
     this.pathSet = new Set();
-    this.lanes = LANE_PATHS.map((cells) => {
-      for (const [c, r] of cells) this.pathSet.add(`${c},${r}`);
-      return cells.map(([c, r]) => ({ x: c * CELL + CELL / 2, y: r * CELL + CELL / 2 }));
-    });
-    this.corePos = this.lanes[0][this.lanes[0].length - 1];
+    this.lanes = [];
+    this.corePos = { x: WORLD_W - CELL / 2, y: WORLD_H / 2 };
+    this.mapName = '';
+    this._generateMap();
 
     this.state = 'title'; // 'title' | 'playing' | 'victory' | 'gameover'
     this.endless = false;
@@ -98,6 +98,10 @@ class NeonBastionOverdrive {
     wireScoreForm(this.dom.scoreForm, this.dom.scoreName);
     this._bindEvents();
     this._resize();
+    if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
+      this._ro = new ResizeObserver(() => this._resize());
+      this._ro.observe(this.canvas.parentElement);
+    }
     this._updateHud();
     this._refreshLeaderboard();
 
@@ -114,6 +118,7 @@ class NeonBastionOverdrive {
       btnNuke: document.getElementById('btn-nuke'),
       nukeLabel: document.getElementById('nuke-label'),
       nukeFill: document.getElementById('nuke-fill'),
+      btnMap: document.getElementById('btn-map'),
       btnSpeed: document.getElementById('btn-speed'),
       btnAuto: document.getElementById('btn-auto'),
       btnWave: document.getElementById('btn-wave'),
@@ -152,11 +157,55 @@ class NeonBastionOverdrive {
     };
   }
 
+  _generateMap() {
+    const generated = generateDualFrontMap();
+    this.mapName = generated.name;
+    this.pathSet = new Set();
+    this.lanes = generated.lanes.map((cells) => {
+      for (const [c, r] of cells) this.pathSet.add(`${c},${r}`);
+      return cells.map(([c, r]) => ({ x: c * CELL + CELL / 2, y: r * CELL + CELL / 2 }));
+    });
+    this.corePos = this.lanes[0][this.lanes[0].length - 1];
+    this._rebuildMapCache();
+  }
+
+  _rebuildMapCache() {
+    const w = Math.max(1, Math.round(WORLD_W));
+    const h = Math.max(1, Math.round(WORLD_H));
+    this.mapCache.width = w;
+    this.mapCache.height = h;
+    const g = this.mapCache.getContext('2d');
+    g.clearRect(0, 0, w, h);
+
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const isPath = this.pathSet.has(`${c},${r}`);
+        g.fillStyle = isPath ? 'rgba(30, 41, 59, 0.56)' : 'rgba(8, 13, 26, 0.72)';
+        g.strokeStyle = isPath ? 'rgba(251, 146, 60, 0.2)' : 'rgba(148, 163, 184, 0.08)';
+        g.lineWidth = 1;
+        g.beginPath();
+        g.roundRect(c * CELL + 1.5, r * CELL + 1.5, CELL - 3, CELL - 3, 6);
+        g.fill();
+        g.stroke();
+      }
+    }
+    const laneCols = ['rgba(251, 146, 60, 0.26)', 'rgba(244, 114, 182, 0.24)'];
+    this.lanes.forEach((wps, idx) => {
+      g.strokeStyle = laneCols[idx % laneCols.length];
+      g.lineWidth = 8;
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      g.beginPath();
+      wps.forEach((wp, i) => (i === 0 ? g.moveTo(wp.x, wp.y) : g.lineTo(wp.x, wp.y)));
+      g.stroke();
+    });
+  }
+
   _resize() {
     const rect = this.canvas.parentElement.getBoundingClientRect();
     this.viewW = Math.max(300, rect.width);
     this.viewH = Math.max(240, rect.height);
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     this.canvas.width = Math.floor(this.viewW * this.dpr);
     this.canvas.height = Math.floor(this.viewH * this.dpr);
 
@@ -164,6 +213,7 @@ class NeonBastionOverdrive {
     this.scale = Math.min((this.viewW - pad * 2) / WORLD_W, (this.viewH - pad * 2) / WORLD_H);
     this.offsetX = (this.viewW - WORLD_W * this.scale) / 2;
     this.offsetY = (this.viewH - WORLD_H * this.scale) / 2;
+    this._rebuildMapCache();
   }
 
   _clientToWorld(cx, cy) {
@@ -193,6 +243,23 @@ class NeonBastionOverdrive {
     this.dom.btnWave.addEventListener('click', () => {
       this.audio.unlock();
       if (this.state === 'playing') this._sendNextWave(false);
+    });
+
+    this.dom.btnMap?.addEventListener('click', () => {
+      this.audio.unlock();
+      if (this.wave > 0 || this.waveActive) {
+        this._showToast('Map locked after Wave 1 begins');
+        return;
+      }
+      // Refund any pre-placed towers cleanly when rolling a new map
+      for (const t of this.towers) this.gold += t.spent;
+      this.towers = [];
+      this.drones = [];
+      this.selectedTower = null;
+      this._generateMap();
+      this._syncInspector();
+      this._updateHud();
+      this._showToast(`New Sector: ${this.mapName}!`);
     });
 
     this.dom.btnSpeed.addEventListener('click', () => {
@@ -293,6 +360,8 @@ class NeonBastionOverdrive {
         if (this.state === 'playing') this._sendNextWave(false);
       } else if (k === 'a') {
         if (this.state === 'playing') this._toggleAutoWave();
+      } else if (k === 'm') {
+        this.dom.btnMap?.click();
       } else if (k === 'f') {
         this.dom.btnSpeed.click();
       } else if (k === 'u') {
@@ -388,11 +457,14 @@ class NeonBastionOverdrive {
     this.spawnQueue = [];
     this.shake = 0;
 
+    // Generate & render a brand-new procedural dual-front battlefield on every run!
+    this._generateMap();
+
     this.dom.overlay.classList.add('hidden');
     this._syncInspector();
     this._syncNukeUI();
     this._updateHud();
-    this._showToast('Defend BOTH North & South fronts! Keys 1-6, SPACE or AUTO.');
+    this._showToast(`Sector: ${this.mapName} · Keys 1-6, [M] Map, SPACE or AUTO.`);
   }
 
   _buildTower(col, row) {
@@ -1465,36 +1537,20 @@ class NeonBastionOverdrive {
     ctx.translate(this.offsetX + sx, this.offsetY + sy);
     ctx.scale(this.scale, this.scale);
 
-    // Zoomed-out 28x16 Tactical Grid
-    for (let r = 0; r < ROWS; r++) {
-      for (let c = 0; c < COLS; c++) {
-        const isPath = this.pathSet.has(`${c},${r}`);
-        ctx.fillStyle = isPath ? 'rgba(30, 41, 59, 0.54)' : 'rgba(8, 13, 26, 0.68)';
-        ctx.strokeStyle = isPath ? 'rgba(251, 146, 60, 0.16)' : 'rgba(148, 163, 184, 0.08)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.roundRect(c * CELL + 1.5, r * CELL + 1.5, CELL - 3, CELL - 3, 6);
-        ctx.fill();
-        ctx.stroke();
-      }
-    }
+    // Zoomed-out 28x16 Procedural Tactical Grid (pre-rendered offscreen cache + animated energy pulse dashes)
+    ctx.drawImage(this.mapCache, 0, 0, WORLD_W, WORLD_H);
 
-    // Dual-front energy highway spines
-    const laneCols = ['rgba(251, 146, 60, 0.24)', 'rgba(244, 114, 182, 0.22)'];
-    const dashCols = ['rgba(56, 189, 248, 0.52)', 'rgba(232, 121, 249, 0.48)'];
+    const dashCols = ['rgba(56, 189, 248, 0.56)', 'rgba(232, 121, 249, 0.52)'];
     this.lanes.forEach((wps, idx) => {
       ctx.save();
-      ctx.strokeStyle = laneCols[idx];
-      ctx.lineWidth = 7;
+      ctx.strokeStyle = dashCols[idx % dashCols.length];
+      ctx.lineWidth = 1.8;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.beginPath();
-      wps.forEach((wp, i) => (i === 0 ? ctx.moveTo(wp.x, wp.y) : ctx.lineTo(wp.x, wp.y)));
-      ctx.stroke();
-      ctx.strokeStyle = dashCols[idx];
-      ctx.lineWidth = 1.6;
       ctx.setLineDash([8, 12]);
       ctx.lineDashOffset = -this.time * 48;
+      ctx.beginPath();
+      wps.forEach((wp, i) => (i === 0 ? ctx.moveTo(wp.x, wp.y) : ctx.lineTo(wp.x, wp.y)));
       ctx.stroke();
       ctx.restore();
     });
@@ -1926,6 +1982,13 @@ class NeonBastionOverdrive {
   }
 }
 
-window.addEventListener('DOMContentLoaded', () => {
-  window.__neonBastionOverdrive = new NeonBastionOverdrive();
-});
+const bootOverdrive = () => {
+  if (!window.__neonBastionOverdrive) {
+    window.__neonBastionOverdrive = new NeonBastionOverdrive();
+  }
+};
+if (document.readyState === 'loading') {
+  window.addEventListener('DOMContentLoaded', bootOverdrive, { once: true });
+} else {
+  bootOverdrive();
+}

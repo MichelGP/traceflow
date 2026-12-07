@@ -14,6 +14,12 @@ function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
 }
 
+function rotateVec(vx, vy, rad) {
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  return { x: vx * c - vy * s, y: vx * s + vy * c };
+}
+
 function closestPointOnSegment(px, py, x1, y1, x2, y2) {
   const dx = x2 - x1;
   const dy = y2 - y1;
@@ -57,6 +63,9 @@ export class PinballPhysics {
       inLane: true,
       trail: [],
       stuckTimer: 0,
+      rapidHits: 0,
+      rapidHitTimer: 0,
+      lastHitId: '',
       color: '#e0f2fe',
     };
     this.balls.push(ball);
@@ -73,6 +82,9 @@ export class PinballPhysics {
       inLane: false,
       trail: [],
       stuckTimer: 0,
+      rapidHits: 0,
+      rapidHitTimer: 0,
+      lastHitId: '',
       color,
     };
     this.balls.push(ball);
@@ -119,9 +131,10 @@ export class PinballPhysics {
     let launched = false;
     for (const b of this.balls) {
       if (b.x >= PLUNGER.laneLeft && b.y > 560) {
-        const jitter = (Math.random() - 0.5) * 40;
-        b.vy = -(1090 + p * 330 + jitter);
-        b.vx = (Math.random() - 0.5) * 12;
+        // Organic spring variance so every launch explores different top lanes & orbits
+        const jitter = (Math.random() - 0.5) * 190;
+        b.vy = -(1115 + p * 310 + jitter);
+        b.vx = (Math.random() - 0.5) * 42;
         launched = true;
       }
     }
@@ -274,7 +287,11 @@ export class PinballPhysics {
       b.vx *= 1 - 0.06 * dt;
       b.vy *= 1 - 0.06 * dt;
 
-      // Speed cap
+      // Speed cap & ping-pong decay
+      if (b.rapidHitTimer > 0) {
+        b.rapidHitTimer -= dt;
+        if (b.rapidHitTimer <= 0) b.rapidHits = 0;
+      }
       const spdSq = b.vx * b.vx + b.vy * b.vy;
       if (spdSq > MAX_SPEED * MAX_SPEED) {
         const s = MAX_SPEED / Math.sqrt(spdSq);
@@ -313,26 +330,30 @@ export class PinballPhysics {
         if (hit && b.vx > 0) b.vx = -Math.abs(b.vx) * 0.6;
       }
 
-      // Rounded bumper posts
+      // Rounded bumper posts (subtle organic angular scatter)
       for (let p = 0; p < this.table.posts.length; p++) {
         const post = this.table.posts[p];
-        this._collideCircle(b, post.x, post.y, post.r, 0.65);
+        this._collideCircle(b, post.x, post.y, post.r, 0.65, 0, 0.09);
       }
 
-      // Reactive Pop Bumpers
+      // Reactive Pop Bumpers (angular scatter + power jitter + ping-pong loop breaker!)
       for (let k = 0; k < this.table.bumpers.length; k++) {
         const bm = this.table.bumpers[k];
-        if (this._collideCircle(b, bm.x, bm.y, bm.r, 0.9, bm.kickSpeed)) {
+        const kick = bm.kickSpeed * (0.86 + Math.random() * 0.28);
+        if (this._collideCircle(b, bm.x, bm.y, bm.r, 0.88, kick, 0.24)) {
           bm.hitTimer = 0.18;
+          this._applyLoopBreaker(b, bm.id);
           this.onEvent('bumper', { bumper: bm, x: bm.x, y: bm.y });
         }
       }
 
-      // Active Slingshots
+      // Active Slingshots (angular scatter + power jitter + loop breaker)
       for (let k = 0; k < this.table.slingshots.length; k++) {
         const sl = this.table.slingshots[k];
-        if (this._collideSegment(b, sl.x1, sl.y1, sl.x2, sl.y2, 0.95, 0, 0, sl.kickSpeed)) {
+        const kick = sl.kickSpeed * (0.88 + Math.random() * 0.24);
+        if (this._collideSegment(b, sl.x1, sl.y1, sl.x2, sl.y2, 0.92, 0, 0, kick, 0.19)) {
           sl.flash = 0.18;
+          this._applyLoopBreaker(b, sl.id);
           this.onEvent('slingshot', { sling: sl, x: (sl.x1 + sl.x2) * 0.5, y: (sl.y1 + sl.y2) * 0.5 });
         }
       }
@@ -415,7 +436,25 @@ export class PinballPhysics {
     }
   }
 
-  _collideSegment(b, x1, y1, x2, y2, restitution, oneWayNx = 0, oneWayNy = 0, minKick = 0) {
+  _applyLoopBreaker(b, hitId) {
+    // Breaks any symmetric bumper-to-bumper or slingshot-to-slingshot ping-pong cycle!
+    b.rapidHits = (b.rapidHitTimer > 0) ? (b.rapidHits + 1) : 1;
+    b.rapidHitTimer = 1.65;
+    if (b.rapidHits >= 4) {
+      const deflect = (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 0.35);
+      const r = rotateVec(b.vx, b.vy, deflect);
+      b.vx = r.x;
+      b.vy = r.y + (Math.random() < 0.65 ? 140 : -110);
+      b.rapidHits = 0;
+    } else if (hitId === b.lastHitId) {
+      const r = rotateVec(b.vx, b.vy, (Math.random() - 0.5) * 0.38);
+      b.vx = r.x;
+      b.vy = r.y;
+    }
+    b.lastHitId = hitId;
+  }
+
+  _collideSegment(b, x1, y1, x2, y2, restitution, oneWayNx = 0, oneWayNy = 0, minKick = 0, scatterRad = 0.03) {
     const cp = closestPointOnSegment(b.x, b.y, x1, y1, x2, y2);
     const dx = b.x - cp.x;
     const dy = b.y - cp.y;
@@ -446,12 +485,18 @@ export class PinballPhysics {
           b.vy += ny * (minKick - afterVn);
         }
       }
+      if (scatterRad > 0 && Math.hypot(b.vx, b.vy) > 90) {
+        const jitter = (Math.random() - 0.5) * 2 * scatterRad;
+        const r = rotateVec(b.vx, b.vy, jitter);
+        b.vx = r.x;
+        b.vy = r.y;
+      }
       return true;
     }
     return false;
   }
 
-  _collideCircle(b, cx, cy, cr, restitution, minKick = 0) {
+  _collideCircle(b, cx, cy, cr, restitution, minKick = 0, scatterRad = 0.05) {
     const dx = b.x - cx;
     const dy = b.y - cy;
     const minDist = b.r + cr;
@@ -475,6 +520,12 @@ export class PinballPhysics {
           b.vx += nx * (minKick - curOut);
           b.vy += ny * (minKick - curOut);
         }
+      }
+      if (scatterRad > 0 && Math.hypot(b.vx, b.vy) > 90) {
+        const jitter = (Math.random() - 0.5) * 2 * scatterRad;
+        const r = rotateVec(b.vx, b.vy, jitter);
+        b.vx = r.x;
+        b.vy = r.y;
       }
       return true;
     }
@@ -518,11 +569,14 @@ export class PinballPhysics {
       b.vy -= (1 + rest) * relVn * ny;
 
       if (isSwingingUp) {
-        // Extra crisp solenoid pop scaled by leverage along flipper arm
+        // Extra crisp solenoid pop scaled by leverage along flipper arm + subtle spin variance
         const leverage = 0.45 + 0.55 * cp.t;
-        const boost = 240 * leverage;
+        const boost = 240 * leverage * (0.94 + Math.random() * 0.12);
         b.vx += nx * boost;
         b.vy += ny * boost;
+        const r = rotateVec(b.vx, b.vy, (Math.random() - 0.5) * 0.08);
+        b.vx = r.x;
+        b.vy = r.y;
       }
     }
   }

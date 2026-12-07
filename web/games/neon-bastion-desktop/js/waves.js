@@ -30,19 +30,98 @@ function expandWaypoints(corners) {
   return cells;
 }
 
-// Dual-front converging & island-splitting highway!
-// North-West & South-West portals flank a central fortress island, converge at [19,8],
-// and split through twin final chicanes into the East Command Core [27,8].
-export const LANE_PATHS = [
-  expandWaypoints([
-    [0, 2], [7, 2], [7, 5], [4, 5], [4, 8], [11, 8],
-    [11, 3], [19, 3], [19, 8], [22, 8], [22, 5], [25, 5], [25, 8], [27, 8],
-  ]),
-  expandWaypoints([
-    [0, 13], [7, 13], [7, 10], [11, 10], [11, 13],
-    [19, 13], [19, 8], [22, 8], [22, 11], [25, 11], [25, 8], [27, 8],
-  ]),
-];
+function randInt(min, max) {
+  return min + Math.floor(Math.random() * (max - min + 1));
+}
+
+// Procedurally generates a fresh, balanced 28x16 dual-front battlefield on every run!
+// Cycles across 3 tactical macro-archetypes with randomized portals, chicanes, and core location.
+export function generateDualFrontMap() {
+  const archetype = randInt(0, 2);
+  const coreY = randInt(5, 10);
+
+  if (archetype === 0) {
+    // Archetype 1: Twin Chicanes & Central Fortress Island
+    const n0 = randInt(1, 3);
+    const n1 = randInt(5, 7);
+    const n2 = randInt(1, 3);
+    const s0 = randInt(12, 14);
+    const s1 = randInt(9, 11);
+    const s2 = randInt(12, 14);
+    const c1 = randInt(5, 7);
+    const c2 = randInt(10, 12);
+    const c3 = randInt(17, 20);
+    const c4 = randInt(22, 24);
+    const nExit = Math.max(2, coreY - randInt(2, 3));
+    const sExit = Math.min(13, coreY + randInt(2, 3));
+
+    return {
+      name: 'Twin Chicanes',
+      lanes: [
+        expandWaypoints([
+          [0, n0], [c1, n0], [c1, n1], [c1 - 3, n1], [c1 - 3, Math.min(8, n1 + 2)],
+          [c2, Math.min(8, n1 + 2)], [c2, n2], [c3, n2], [c3, coreY],
+          [c4 - 1, coreY], [c4 - 1, nExit], [25, nExit], [25, coreY], [27, coreY],
+        ]),
+        expandWaypoints([
+          [0, s0], [c1, s0], [c1, s1], [c2, s1], [c2, s2],
+          [c3, s2], [c3, coreY], [c4 - 1, coreY], [c4 - 1, sExit], [25, sExit], [25, coreY], [27, coreY],
+        ]),
+      ],
+    };
+  }
+
+  if (archetype === 1) {
+    // Archetype 2: Cross-Over Killbox Interlock (lanes weave across each other's choke zones)
+    const n0 = randInt(1, 3);
+    const s0 = randInt(12, 14);
+    const c1 = randInt(4, 6);
+    const c2 = randInt(9, 11);
+    const c3 = randInt(14, 16);
+    const c4 = randInt(20, 22);
+    const midHi = randInt(2, 4);
+    const midLo = randInt(11, 13);
+
+    return {
+      name: 'Cross-Over Interlock',
+      lanes: [
+        expandWaypoints([
+          [0, n0], [c1, n0], [c1, midLo], [c2, midLo], [c2, midHi],
+          [c3, midHi], [c3, midLo - 1], [c4, midLo - 1], [c4, coreY], [27, coreY],
+        ]),
+        expandWaypoints([
+          [0, s0], [c1 + 2, s0], [c1 + 2, midHi + 1], [c3 - 1, midHi + 1], [c3 - 1, s0],
+          [c4 + 2, s0], [c4 + 2, midHi], [25, midHi], [25, coreY], [27, coreY],
+        ]),
+      ],
+    };
+  }
+
+  // Archetype 3: Converging Spiral Gauntlet (early merge into massive eastern switchback canyon)
+  const n0 = randInt(1, 3);
+  const s0 = randInt(12, 14);
+  const joinX = randInt(7, 10);
+  const joinY = randInt(6, 9);
+  const b1 = joinX + randInt(4, 5);
+  const b2 = b1 + randInt(4, 5);
+  const b3 = Math.min(25, b2 + randInt(4, 5));
+  const hiY = randInt(1, 3);
+  const loY = randInt(12, 14);
+
+  const tail = [
+    [joinX, joinY], [b1, joinY], [b1, hiY], [b2, hiY],
+    [b2, loY], [b3, loY], [b3, hiY + 2], [26, hiY + 2], [26, coreY], [27, coreY],
+  ];
+  return {
+    name: 'Spiral Gauntlet',
+    lanes: [
+      expandWaypoints([[0, n0], [joinX - 3, n0], [joinX - 3, n0 + 3], [joinX, n0 + 3], ...tail]),
+      expandWaypoints([[0, s0], [joinX - 3, s0], [joinX - 3, s0 - 3], [joinX, s0 - 3], ...tail]),
+    ],
+  };
+}
+
+export const LANE_PATHS = generateDualFrontMap().lanes;
 
 export const TOWER_DEFS = {
   pulse: {

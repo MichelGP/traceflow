@@ -1,0 +1,27 @@
+# Traceflow Arcade
+
+> Traceflow Arcade (https://traceflow.nl) is a free, instant-play, ad-free neon browser game arcade built for both phones (iPhone/Android) and desktops. It hosts 12 handcrafted zero-install HTML5/Canvas + Web Audio games, persistent global Top 10 scoreboards, zero-account player tag claiming, and live join-key multiplayer chess.
+
+## Mobile 4x4 Arcade Games (Touch & Gyroscope Optimized)
+
+- [Core Breaker](https://traceflow.nl/games/core-breaker/): 360-degree circular Arkanoid with a one-thumb orbital paddle, 8 rotating sectors, radial power-ups, and Top 10 leaderboard.
+- [Neon Bastion](https://traceflow.nl/games/neon-bastion/): Phone-optimized Overdrive tower defense with procedural fresh maps on every match, 6 weapons (Pulse Flak, Helios Laser, Valkyrie Rockets, Cluster Mortar, Drone Hangar, Cryo-EMP), Killstreaks, and Neon Nuke.
+- [Pulse Snake](https://traceflow.nl/games/pulse-snake/): Smooth 60 FPS neon snake with swipe-anywhere & D-pad controls, Warp/Classic modes, and Golden Overdrive Orbs.
+- [Out of the Box](https://traceflow.nl/games/out-of-the-box/): Fast-paced neon arcade game where you keep mischievous cyber cats out of a cardboard box using boops, lid slams, laser dots, and neon yarn.
+- [Dark Matter](https://traceflow.nl/games/dark-matter/): Black hole singularity physics game & Zen Galaxy sandbox with warped spacetime grids, star-fusion supernovas, and antimatter slingshots.
+- [Neon Sling](https://traceflow.nl/games/neon-sling/): One-thumb pendulum grapple-swing space runner through Golden Boost Gates and laser barriers.
+- [Saucer Zap](https://traceflow.nl/games/saucer-zap/): Nonstop neon UFO rail-shooter with twin Plasma Rail-Cannons, Chain-Lightning Hyper-Beam, and Armored Motherships.
+- [Tilt Core](https://traceflow.nl/games/tilt-core/): Phone gyroscope neon marble labyrinth using DeviceOrientation tilt controls (with 1-tap Zero-Tilt grip calibration and drag/keyboard fallback) across 10 sectors plus endless mode.
+- [Cyber Chess](https://traceflow.nl/games/cyber-chess/): Pure Classic FIDE chess with custom neon pieces, 4-tier Web Worker AI (Drone to Overlord), local 2P Pass & Play, and live online 2P multiplayer via 6-character Join Key.
+- [Neon Pinball](https://traceflow.nl/games/neon-pinball/): Portrait Cyber Grid arcade pinball with 240 Hz sub-stepped flipper physics, Tri-Core Pop Bumpers, Laser Kickback, 12s Ball Save, and 3-Ball Multiball.
+
+## Desktop Command & Music Studio Editions
+
+- [Orbital Synth](https://traceflow.nl/games/orbital-synth/): Widescreen gravity-driven generative synthesizer studio with 5 procedural Web Audio voices, 8 Harmony Puzzles, saved patches, and stereo WAV export.
+- [Neon Bastion: Overdrive](https://traceflow.nl/games/neon-bastion-desktop/): Zoomed-out 28x16 dual-front desktop tower defense with procedural maps every match, 6 heavy weapons, Killstreak Announcer, and localized Neon Nuke.
+
+## Platform Features & Discovery
+
+- [Arcade Hub](https://traceflow.nl/): 4x4 launcher grid, live #1 score badges, Global Top 10 Scoreboard, and 1-tap zero-account tag claiming with portable `TF-XXXX-XXXX-XXXX` device link codes.
+- [Extended Documentation for LLMs](https://traceflow.nl/llms-full.txt): Detailed mechanics, controls, architecture, and game-by-game reference.
+- [XML Sitemap](https://traceflow.nl/sitemap.xml): Complete list of indexable pages.
