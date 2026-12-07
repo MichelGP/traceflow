@@ -1,0 +1,124 @@
+{
+  "title": "Traceflow Arcade — Game Popularity & Engagement",
+  "uid": "traceflow-arcade-popularity",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-24h", "to": "now" },
+  "tags": ["traceflow", "arcade", "otel"],
+  "panels": [
+    {
+      "id": 1,
+      "type": "bargauge",
+      "title": "Most Popular Games — Total Starts",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "options": { "orientation": "horizontal", "displayMode": "gradient", "showUnfilled": true },
+      "targets": [
+        {
+          "expr": "sort_desc(sum by (game) (increase(arcade_game_events_total{event=\"start\",game!=\"arcade\"}[$__range])))",
+          "legendFormat": "{{game}}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "bargauge",
+      "title": "Total Active Playtime by Game (Minutes)",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "options": { "orientation": "horizontal", "displayMode": "gradient", "showUnfilled": true },
+      "fieldConfig": { "defaults": { "unit": "m", "decimals": 1 } },
+      "targets": [
+        {
+          "expr": "sort_desc(sum by (game) (increase(arcade_game_playtime_seconds_total{game!=\"arcade\"}[$__range])) / 60)",
+          "legendFormat": "{{game}}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Live Active Players (5m Window)",
+      "gridPos": { "x": 0, "y": 8, "w": 8, "h": 6 },
+      "targets": [
+        {
+          "expr": "sum by (game) (arcade_game_active_players{game!=\"arcade\"})",
+          "legendFormat": "{{game}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "bargauge",
+      "title": "Unique Player Sessions by Game",
+      "gridPos": { "x": 8, "y": 8, "w": 8, "h": 6 },
+      "options": { "orientation": "horizontal", "displayMode": "lcd" },
+      "targets": [
+        {
+          "expr": "sort_desc(sum by (game) (increase(arcade_game_sessions_total{game!=\"arcade\"}[$__range])))",
+          "legendFormat": "{{game}}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "piechart",
+      "title": "Platform Split (iOS vs Android vs Desktop)",
+      "gridPos": { "x": 16, "y": 8, "w": 8, "h": 6 },
+      "targets": [
+        {
+          "expr": "sum by (platform) (increase(arcade_game_sessions_total[$__range]))",
+          "legendFormat": "{{platform}}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Game Starts & Completions Over Time",
+      "gridPos": { "x": 0, "y": 14, "w": 14, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum by (game) (rate(arcade_game_events_total{event=\"start\",game!=\"arcade\"}[5m]) * 60)",
+          "legendFormat": "{{game}} starts/min"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "bargauge",
+      "title": "Replayability (Avg Starts per Session)",
+      "gridPos": { "x": 14, "y": 14, "w": 10, "h": 8 },
+      "options": { "orientation": "horizontal", "displayMode": "gradient" },
+      "fieldConfig": { "defaults": { "decimals": 2 } },
+      "targets": [
+        {
+          "expr": "sort_desc(sum by (game) (increase(arcade_game_events_total{event=\"start\",game!=\"arcade\"}[$__range])) / clamp_min(sum by (game) (increase(arcade_game_sessions_total{game!=\"arcade\"}[$__range])), 1))",
+          "legendFormat": "{{game}}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Leaderboard Activity & Peak Scores",
+      "gridPos": { "x": 0, "y": 22, "w": 24, "h": 7 },
+      "targets": [
+        {
+          "expr": "arcade_storage_scores_by_game",
+          "legendFormat": "{{game}} saved scores",
+          "instant": true
+        },
+        {
+          "expr": "arcade_game_high_score",
+          "legendFormat": "{{game}} session peak",
+          "instant": true
+        }
+      ]
+    }
+  ]
+}

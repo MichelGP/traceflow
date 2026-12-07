@@ -2,8 +2,10 @@
 // Phone-first tap-to-boop, lid-slam, laser-dot & neon-yarn chaos in Traceflow Arcade style.
 
 import { CatAudio } from './audio.js';
-import { trackEvent } from '../../../js/telemetry.js';
-import { wireScoreForm } from '../../../js/player.js';
+import { trackEvent, initGameTelemetry } from '../../../js/telemetry.js';
+import { wireScoreForm, submitGameScore, clearScoreFeedback, fetchWithTimeout } from '../../../js/player.js';
+
+initGameTelemetry('out-of-the-box');
 
 const WORLD_W = 560;
 const WORLD_H = 720;
@@ -642,7 +644,7 @@ class OutOfTheBoxGame {
   async _refreshLeaderboard() {
     let scores = [];
     try {
-      const r = await fetch('/api/scores/out-of-the-box', { cache: 'no-store' });
+      const r = await fetchWithTimeout('/api/scores/out-of-the-box', { cache: 'no-store' }, 5000);
       if (r.ok) scores = (await r.json()).scores || [];
     } catch { /* fallback */ }
     if (!scores.length) {
@@ -658,24 +660,17 @@ class OutOfTheBoxGame {
     if (!name || this.scoreSubmitted) return;
     this.scoreSubmitted = true;
     this.dom.scoreForm.classList.add('hidden');
-    const entry = { name, score: this.score, sector: Math.min(99, Math.round(this.elapsed)) };
-    try {
-      const cur = JSON.parse(localStorage.getItem(LOCAL_SCORES_KEY) || '[]');
-      cur.push(entry);
-      cur.sort((a, b) => b.score - a.score);
-      localStorage.setItem(LOCAL_SCORES_KEY, JSON.stringify(cur.slice(0, 10)));
-    } catch { /* ignore */ }
-    try {
-      const r = await fetch('/api/scores/out-of-the-box', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry),
-      });
-      if (r.ok) {
-        const list = (await r.json()).scores || [];
-        this.dom.lbList.innerHTML = list.slice(0, 7).map((s, i) => `<li><span><span class="rank">#${i + 1}</span>${this._esc(s.name)}</span><strong>${s.score}</strong></li>`).join('');
-        return;
-      }
-    } catch { /* ignore */ }
-    this._refreshLeaderboard();
+    const result = await submitGameScore({
+      game: 'out-of-the-box',
+      name,
+      score: this.score,
+      sector: Math.min(9999, Math.round(this.elapsed)),
+      localKey: LOCAL_SCORES_KEY,
+      formEl: this.dom.scoreForm,
+    });
+    if (result.scores.length) {
+      this.dom.lbList.innerHTML = result.scores.slice(0, 7).map((s, i) => `<li><span><span class="rank">#${i + 1}</span>${this._esc(s.name)}</span><strong>${s.score}</strong></li>`).join('');
+    }
   }
 
   _esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }

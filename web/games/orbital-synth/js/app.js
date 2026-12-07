@@ -8,7 +8,9 @@ import { OrbitalRenderer } from './renderer.js';
 import { PRESETS } from './presets.js';
 import { PUZZLES } from './puzzles.js';
 import { PatchStorage } from './storage.js';
-import { trackEvent } from '../../../js/telemetry.js';
+import { trackEvent, initGameTelemetry } from '../../../js/telemetry.js';
+
+initGameTelemetry('orbital-synth');
 
 const SOLVED_KEY = 'orbital-synth:solved-puzzles:v1';
 

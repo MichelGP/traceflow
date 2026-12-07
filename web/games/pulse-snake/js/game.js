@@ -1,8 +1,10 @@
 // Pulse Snake — Phone-First Interpolated Neon Serpent Game.
 
 import { SnakeAudio } from './audio.js';
-import { trackEvent } from '../../../js/telemetry.js';
-import { wireScoreForm } from '../../../js/player.js';
+import { trackEvent, initGameTelemetry } from '../../../js/telemetry.js';
+import { wireScoreForm, submitGameScore, clearScoreFeedback, fetchWithTimeout } from '../../../js/player.js';
+
+initGameTelemetry('pulse-snake');
 
 const COLS = 18;
 const ROWS = 22;
@@ -406,7 +408,7 @@ class PulseSnakeGame {
   async _refreshLeaderboard() {
     let scores = [];
     try {
-      const r = await fetch('/api/scores/pulse-snake', { cache: 'no-store' });
+      const r = await fetchWithTimeout('/api/scores/pulse-snake', { cache: 'no-store' }, 5000);
       if (r.ok) scores = (await r.json()).scores || [];
     } catch { /* fallback */ }
     if (!scores.length) {
@@ -422,24 +424,17 @@ class PulseSnakeGame {
     if (!name || this.scoreSubmitted) return;
     this.scoreSubmitted = true;
     this.dom.scoreForm.classList.add('hidden');
-    const entry = { name, score: this.score, sector: this.snake.length };
-    try {
-      const cur = JSON.parse(localStorage.getItem(LOCAL_SCORES_KEY) || '[]');
-      cur.push(entry);
-      cur.sort((a, b) => b.score - a.score);
-      localStorage.setItem(LOCAL_SCORES_KEY, JSON.stringify(cur.slice(0, 10)));
-    } catch { /* ignore */ }
-    try {
-      const r = await fetch('/api/scores/pulse-snake', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry),
-      });
-      if (r.ok) {
-        const list = (await r.json()).scores || [];
-        this.dom.lbList.innerHTML = list.slice(0, 7).map((s, i) => `<li><span><span class="rank">#${i + 1}</span>${this._esc(s.name)}</span><strong>${s.score}</strong></li>`).join('');
-        return;
-      }
-    } catch { /* ignore */ }
-    this._refreshLeaderboard();
+    const result = await submitGameScore({
+      game: 'pulse-snake',
+      name,
+      score: this.score,
+      sector: this.snake.length,
+      localKey: LOCAL_SCORES_KEY,
+      formEl: this.dom.scoreForm,
+    });
+    if (result.scores.length) {
+      this.dom.lbList.innerHTML = result.scores.slice(0, 7).map((s, i) => `<li><span><span class="rank">#${i + 1}</span>${this._esc(s.name)}</span><strong>${s.score}</strong></li>`).join('');
+    }
   }
 
   _esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }

@@ -2,10 +2,8 @@
 // Persistent Global Scoreboard & live animated mini-canvas previews.
 
 import { GAMES, DESKTOP_GAMES, ALL_SCORED_GAMES, TOTAL_SLOTS } from './games.js';
-import { getPlayerName, setPlayerName, randomPlayerName } from './player.js';
+import { getPlayerName, setPlayerName, randomPlayerName, fetchWithTimeout } from './player.js';
 import { trackEvent } from './telemetry.js';
-
-trackEvent('arcade', 'visit');
 
 const gridEl = document.getElementById('arcade-grid');
 const desktopGridEl = document.getElementById('desktop-grid');
@@ -138,6 +136,7 @@ for (let i = 1; i <= TOTAL_SLOTS; i++) {
     meta.append(titleDiv, tagDiv);
 
     a.append(num, canvas, meta);
+    a.addEventListener('click', () => trackEvent(game.id, 'launch', { view: 'mobile' }));
 
     if (game.scored) {
       const badge = document.createElement('span');
@@ -207,11 +206,13 @@ for (const dg of DESKTOP_GAMES) {
   info.append(tag, title, desc, cta);
 
   a.append(vis, info);
+  a.addEventListener('click', () => trackEvent(dg.id, 'launch', { view: 'desktop' }));
   desktopGridEl.appendChild(a);
   previews.push({ type: dg.preview, ctx: canvas.getContext('2d'), w: 320, h: 200 });
 }
 
 applyView(currentView);
+trackEvent('arcade', 'visit', { view: currentView });
 
 // --- Persistent Global Scoreboard State & UI ---
 let scoreBoards = {};
@@ -255,14 +256,14 @@ function loadLocalFallbackBoards() {
 async function fetchAllScores() {
   if (sbStatusEl) sbStatusEl.textContent = 'SYNCING…';
   try {
-    const res = await fetch('/api/scores', { cache: 'no-store' });
+    const res = await fetchWithTimeout('/api/scores', { cache: 'no-store' }, 5000);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     scoreBoards = (data && typeof data.boards === 'object' && data.boards) ? data.boards : {};
     if (sbStatusEl) sbStatusEl.textContent = 'LIVE · PERSISTENT SERVER';
   } catch {
     scoreBoards = loadLocalFallbackBoards();
-    if (sbStatusEl) sbStatusEl.textContent = 'OFFLINE · LOCAL CACHE';
+    if (sbStatusEl) sbStatusEl.textContent = 'LOCAL CACHE · TAP ↻ TO RETRY';
   }
   updateTileBestBadges();
   if (!modalEl.classList.contains('hidden')) {

@@ -18,14 +18,28 @@ import (
 
 // TelemetryConfig configures zero-dependency OTLP/HTTP JSON export to Grafana LGTM.
 type TelemetryConfig struct {
-	Endpoint      string
-	HeadersRaw    string
-	ServiceName   string
-	Version       string
-	Environment   string
-	FlushInterval time.Duration
-	PatchCountFn  func() int
-	ScoreCountFn  func() int
+	Endpoint       string
+	HeadersRaw     string
+	ServiceName    string
+	Version        string
+	Environment    string
+	FlushInterval  time.Duration
+	PatchCountFn   func() int
+	ScoreCountFn   func() int
+	ScoresByGameFn func() map[string]int
+}
+
+// GameEventInput carries a bounded, low-cardinality gameplay analytics event.
+type GameEventInput struct {
+	Game       string
+	Event      string
+	Device     string
+	Platform   string
+	SessionID  string
+	View       string
+	Score      int
+	Sector     int
+	DurationMs int64
 }
 
 type httpMetricKey struct {
@@ -34,9 +48,21 @@ type httpMetricKey struct {
 }
 
 type gameEventKey struct {
-	game   string
-	event  string
-	device string
+	game     string
+	event    string
+	device   string
+	platform string
+}
+
+type gameDeviceKey struct {
+	game     string
+	device   string
+	platform string
+}
+
+type seenSessionKey struct {
+	game string
+	sid  string
 }
 
 type telemetrySpan struct {
@@ -48,6 +74,8 @@ type telemetrySpan struct {
 	game       string
 	event      string
 	device     string
+	platform   string
+	view       string
 	score      int
 	sector     int
 	durationMs int64
@@ -67,11 +95,18 @@ type TelemetryExporter struct {
 	startNano int64
 	client    *http.Client
 
-	mu           sync.Mutex
-	httpCounts   map[httpMetricKey]int64
-	gameEvents   map[gameEventKey]int64
-	pendingSpans []telemetrySpan
-	pendingLogs  []telemetryLog
+	mu               sync.Mutex
+	httpCounts       map[httpMetricKey]int64
+	gameEvents       map[gameEventKey]int64
+	playtimeSeconds  map[gameDeviceKey]int64
+	runDurationSec   map[gameDeviceKey]int64
+	uniqueSessions   map[gameDeviceKey]int64
+	seenSessions     map[seenSessionKey]int64          // unix sec last seen, bounded
+	activeByGame     map[string]map[string]int64       // game -> sid -> unix sec last seen
+	highScoreByGame  map[string]int64
+	highSectorByGame map[string]int64
+	pendingSpans     []telemetrySpan
+	pendingLogs      []telemetryLog
 
 	stopCh chan struct{}
 	wg     sync.WaitGroup
@@ -93,14 +128,21 @@ func NewTelemetryExporter(cfg TelemetryConfig) *TelemetryExporter {
 	}
 
 	e := &TelemetryExporter{
-		cfg:        cfg,
-		endpoint:   ep,
-		headers:    parseOTLPHeaders(cfg.HeadersRaw),
-		startNano:  time.Now().UTC().UnixNano(),
-		client:     &http.Client{Timeout: 5 * time.Second},
-		httpCounts: make(map[httpMetricKey]int64),
-		gameEvents: make(map[gameEventKey]int64),
-		stopCh:     make(chan struct{}),
+		cfg:              cfg,
+		endpoint:         ep,
+		headers:          parseOTLPHeaders(cfg.HeadersRaw),
+		startNano:        time.Now().UTC().UnixNano(),
+		client:           &http.Client{Timeout: 5 * time.Second},
+		httpCounts:       make(map[httpMetricKey]int64),
+		gameEvents:       make(map[gameEventKey]int64),
+		playtimeSeconds:  make(map[gameDeviceKey]int64),
+		runDurationSec:   make(map[gameDeviceKey]int64),
+		uniqueSessions:   make(map[gameDeviceKey]int64),
+		seenSessions:     make(map[seenSessionKey]int64),
+		activeByGame:     make(map[string]map[string]int64),
+		highScoreByGame:  make(map[string]int64),
+		highSectorByGame: make(map[string]int64),
+		stopCh:           make(chan struct{}),
 	}
 
 	if e.endpoint != "" {
@@ -131,7 +173,6 @@ func (e *TelemetryExporter) Close() {
 
 func (e *TelemetryExporter) loop() {
 	defer e.wg.Done()
-	// Flush once shortly after boot so Grafana immediately sees the service alive.
 	initTimer := time.NewTimer(3 * time.Second)
 	defer initTimer.Stop()
 	ticker := time.NewTicker(e.cfg.FlushInterval)
@@ -201,7 +242,7 @@ func classifyGameSlug(slug string) string {
 
 func classifyEventKind(ev string) string {
 	switch strings.TrimSpace(ev) {
-	case "visit", "start", "gameover", "victory", "score_saved", "patch_saved":
+	case "visit", "launch", "start", "heartbeat", "leave", "gameover", "victory", "score_saved", "patch_saved":
 		return strings.TrimSpace(ev)
 	default:
 		return ""
@@ -213,6 +254,44 @@ func classifyDevice(dev string) string {
 		return "mobile"
 	}
 	return "desktop"
+}
+
+func classifyPlatform(plat, dev string) string {
+	switch strings.TrimSpace(strings.ToLower(plat)) {
+	case "ios":
+		return "ios"
+	case "android":
+		return "android"
+	case "desktop":
+		return "desktop"
+	default:
+		if dev == "mobile" {
+			return "mobile_other"
+		}
+		return "desktop"
+	}
+}
+
+func classifyView(v string) string {
+	switch strings.TrimSpace(strings.ToLower(v)) {
+	case "desktop":
+		return "desktop"
+	case "mobile":
+		return "mobile"
+	default:
+		return ""
+	}
+}
+
+func sanitizeSessionID(sid string) string {
+	s := strings.TrimSpace(sid)
+	if len(s) == 0 {
+		return ""
+	}
+	if len(s) > 40 {
+		s = s[:40]
+	}
+	return s
 }
 
 func (e *TelemetryExporter) RecordHTTPRequest(path string, statusCode int) {
@@ -228,25 +307,103 @@ func (e *TelemetryExporter) RecordHTTPRequest(path string, statusCode int) {
 	e.mu.Unlock()
 }
 
-func (e *TelemetryExporter) RecordGameEvent(game, event, device string, score, sector int, durationMs int64) {
+func (e *TelemetryExporter) RecordGameEvent(in GameEventInput) {
 	if e == nil {
 		return
 	}
-	ev := classifyEventKind(event)
+	ev := classifyEventKind(in.Event)
 	if ev == "" {
 		return
 	}
-	g := classifyGameSlug(game)
-	d := classifyDevice(device)
-	now := time.Now().UTC().UnixNano()
+	g := classifyGameSlug(in.Game)
+	d := classifyDevice(in.Device)
+	p := classifyPlatform(in.Platform, d)
+	v := classifyView(in.View)
+	sid := sanitizeSessionID(in.SessionID)
+
+	nowTime := time.Now().UTC()
+	now := nowTime.UnixNano()
+	nowSec := nowTime.Unix()
+
+	durMs := in.DurationMs
+	if durMs < 0 {
+		durMs = 0
+	}
+	if durMs > int64(2*time.Hour/time.Millisecond) {
+		durMs = int64(2 * time.Hour / time.Millisecond)
+	}
 
 	e.mu.Lock()
-	e.gameEvents[gameEventKey{game: g, event: ev, device: d}]++
+	e.gameEvents[gameEventKey{game: g, event: ev, device: d, platform: p}]++
 
-	if e.endpoint != "" {
+	gdKey := gameDeviceKey{game: g, device: d, platform: p}
+
+	// Track wall-clock active playtime from periodic heartbeats + tab leave beacons.
+	if (ev == "heartbeat" || ev == "leave") && durMs > 0 {
+		sec := (durMs + 500) / 1000
+		if sec > 180 {
+			sec = 180
+		}
+		if sec > 0 {
+			e.playtimeSeconds[gdKey] += sec
+		}
+	}
+
+	// Track completed run durations separately from wall-clock playtime.
+	if (ev == "gameover" || ev == "victory") && durMs > 0 {
+		sec := (durMs + 500) / 1000
+		if sec > 0 {
+			e.runDurationSec[gdKey] += sec
+		}
+	}
+
+	// Track unique sessions & live active players per game (rolling 5-min window, bounded memory).
+	if sid != "" {
+		sk := seenSessionKey{game: g, sid: sid}
+		if _, seen := e.seenSessions[sk]; !seen {
+			if len(e.seenSessions) >= 10000 {
+				// Evict oldest sessions older than 24h to keep memory strictly bounded.
+				cutoff := nowSec - 86400
+				for k, ts := range e.seenSessions {
+					if ts < cutoff {
+						delete(e.seenSessions, k)
+					}
+				}
+			}
+			e.seenSessions[sk] = nowSec
+			e.uniqueSessions[gdKey]++
+		} else {
+			e.seenSessions[sk] = nowSec
+		}
+
+		if ev == "leave" {
+			if m := e.activeByGame[g]; m != nil {
+				delete(m, sid)
+			}
+		} else {
+			m := e.activeByGame[g]
+			if m == nil {
+				m = make(map[string]int64)
+				e.activeByGame[g] = m
+			}
+			if len(m) < 4000 {
+				m[sid] = nowSec
+			}
+		}
+	}
+
+	if in.Score > 0 && int64(in.Score) > e.highScoreByGame[g] {
+		e.highScoreByGame[g] = int64(in.Score)
+	}
+	if in.Sector > 0 && int64(in.Sector) > e.highSectorByGame[g] {
+		e.highSectorByGame[g] = int64(in.Sector)
+	}
+
+	// Emit traces & structured logs for meaningful lifecycle events (skip noisy heartbeats).
+	if e.endpoint != "" && ev != "heartbeat" {
 		if len(e.pendingSpans) < 256 {
-			durNano := durationMs * int64(time.Millisecond)
-			if durNano < int64(time.Millisecond) || durNano > int64(2*time.Hour) {
+			durNano := durMs * int64(time.Millisecond)
+			if durNano < int64(time.Millisecond) {
 				durNano = int64(time.Millisecond)
 			}
 			e.pendingSpans = append(e.pendingSpans, telemetrySpan{
@@ -258,22 +415,30 @@ func (e *TelemetryExporter) RecordGameEvent(game, event, device string, score, s
 				game:       g,
 				event:      ev,
 				device:     d,
-				score:      score,
-				sector:     sector,
-				durationMs: durationMs,
+				platform:   p,
+				view:       v,
+				score:      in.Score,
+				sector:     in.Sector,
+				durationMs: durMs,
 			})
 		}
 		if len(e.pendingLogs) < 256 {
+			attrs := []otlpKV{
+				strKV("game.id", g),
+				strKV("game.event", ev),
+				strKV("game.device", d),
+				strKV("game.platform", p),
+				intKV("game.score", int64(in.Score)),
+				intKV("game.sector", int64(in.Sector)),
+				intKV("game.duration_ms", durMs),
+			}
+			if v != "" {
+				attrs = append(attrs, strKV("arcade.view", v))
+			}
 			e.pendingLogs = append(e.pendingLogs, telemetryLog{
 				timeNano: now,
-				body:     fmt.Sprintf("arcade event game=%s event=%s device=%s score=%d sector=%d", g, ev, d, score, sector),
-				attrs: []otlpKV{
-					strKV("game.id", g),
-					strKV("game.event", ev),
-					strKV("game.device", d),
-					intKV("game.score", int64(score)),
-					intKV("game.sector", int64(sector)),
-				},
+				body:     fmt.Sprintf("arcade event game=%s event=%s device=%s platform=%s score=%d sector=%d duration_ms=%d", g, ev, d, p, in.Score, in.Sector, durMs),
+				attrs:    attrs,
 			})
 		}
 	}
@@ -300,8 +465,8 @@ func (e *TelemetryExporter) FlushNow(ctx context.Context) error {
 	if !e.Enabled() {
 		return nil
 	}
-	nowNano := time.Now().UTC().UnixNano()
-	metricsJSON, tracesJSON, logsJSON := e.buildPayloads(nowNano)
+	nowTime := time.Now().UTC()
+	metricsJSON, tracesJSON, logsJSON := e.buildPayloads(nowTime.UnixNano(), nowTime.Unix())
 
 	var firstErr error
 	if len(metricsJSON) > 0 {
@@ -325,7 +490,7 @@ func (e *TelemetryExporter) FlushNow(ctx context.Context) error {
 	return firstErr
 }
 
-func (e *TelemetryExporter) buildPayloads(nowNano int64) (metricsJSON, tracesJSON, logsJSON []byte) {
+func (e *TelemetryExporter) buildPayloads(nowNano, nowSec int64) (metricsJSON, tracesJSON, logsJSON []byte) {
 	e.mu.Lock()
 	httpSnap := make(map[httpMetricKey]int64, len(e.httpCounts))
 	for k, v := range e.httpCounts {
@@ -335,6 +500,40 @@ func (e *TelemetryExporter) buildPayloads(nowNano int64) (metricsJSON, tracesJSO
 	for k, v := range e.gameEvents {
 		evSnap[k] = v
 	}
+	playSnap := make(map[gameDeviceKey]int64, len(e.playtimeSeconds))
+	for k, v := range e.playtimeSeconds {
+		playSnap[k] = v
+	}
+	runDurSnap := make(map[gameDeviceKey]int64, len(e.runDurationSec))
+	for k, v := range e.runDurationSec {
+		runDurSnap[k] = v
+	}
+	sessSnap := make(map[gameDeviceKey]int64, len(e.uniqueSessions))
+	for k, v := range e.uniqueSessions {
+		sessSnap[k] = v
+	}
+
+	// Prune inactive sessions (>5 min idle) and snapshot active players per game.
+	activeCutoff := nowSec - 300
+	activeSnap := make(map[string]int64, len(e.activeByGame))
+	for g, m := range e.activeByGame {
+		for sid, ts := range m {
+			if ts < activeCutoff {
+				delete(m, sid)
+			}
+		}
+		activeSnap[g] = int64(len(m))
+	}
+
+	hiScoreSnap := make(map[string]int64, len(e.highScoreByGame))
+	for k, v := range e.highScoreByGame {
+		hiScoreSnap[k] = v
+	}
+	hiSectorSnap := make(map[string]int64, len(e.highSectorByGame))
+	for k, v := range e.highSectorByGame {
+		hiSectorSnap[k] = v
+	}
+
 	spans := e.pendingSpans
 	e.pendingSpans = nil
 	logs := e.pendingLogs
@@ -349,6 +548,10 @@ func (e *TelemetryExporter) buildPayloads(nowNano int64) (metricsJSON, tracesJSO
 	if e.cfg.ScoreCountFn != nil {
 		scoreCount = e.cfg.ScoreCountFn()
 	}
+	var scoresByGame map[string]int
+	if e.cfg.ScoresByGameFn != nil {
+		scoresByGame = e.cfg.ScoresByGameFn()
+	}
 
 	resAttrs := []otlpKV{
 		strKV("service.name", e.cfg.ServiceName),
@@ -362,6 +565,14 @@ func (e *TelemetryExporter) buildPayloads(nowNano int64) (metricsJSON, tracesJSO
 		gaugeInt("arcade.storage.patches", nowNano, int64(patchCount), nil),
 		gaugeInt("arcade.storage.scores", nowNano, int64(scoreCount), nil),
 	)
+
+	if len(scoresByGame) > 0 {
+		var dps []any
+		for g, cnt := range scoresByGame {
+			dps = append(dps, dpGaugeInt(nowNano, int64(cnt), []otlpKV{strKV("game", classifyGameSlug(g))}))
+		}
+		metrics = append(metrics, gaugeMulti("arcade.storage.scores_by_game", dps))
+	}
 
 	if len(httpSnap) > 0 {
 		var dps []any
@@ -381,9 +592,70 @@ func (e *TelemetryExporter) buildPayloads(nowNano int64) (metricsJSON, tracesJSO
 				strKV("game", k.game),
 				strKV("event", k.event),
 				strKV("device", k.device),
+				strKV("platform", k.platform),
 			}))
 		}
 		metrics = append(metrics, sumMulti("arcade.game.events", dps))
+	}
+
+	if len(playSnap) > 0 {
+		var dps []any
+		for k, v := range playSnap {
+			dps = append(dps, dpInt(e.startNano, nowNano, v, []otlpKV{
+				strKV("game", k.game),
+				strKV("device", k.device),
+				strKV("platform", k.platform),
+			}))
+		}
+		metrics = append(metrics, sumMulti("arcade.game.playtime_seconds", dps))
+	}
+
+	if len(runDurSnap) > 0 {
+		var dps []any
+		for k, v := range runDurSnap {
+			dps = append(dps, dpInt(e.startNano, nowNano, v, []otlpKV{
+				strKV("game", k.game),
+				strKV("device", k.device),
+				strKV("platform", k.platform),
+			}))
+		}
+		metrics = append(metrics, sumMulti("arcade.game.run_duration_seconds", dps))
+	}
+
+	if len(sessSnap) > 0 {
+		var dps []any
+		for k, v := range sessSnap {
+			dps = append(dps, dpInt(e.startNano, nowNano, v, []otlpKV{
+				strKV("game", k.game),
+				strKV("device", k.device),
+				strKV("platform", k.platform),
+			}))
+		}
+		metrics = append(metrics, sumMulti("arcade.game.sessions", dps))
+	}
+
+	if len(activeSnap) > 0 {
+		var dps []any
+		for g, cnt := range activeSnap {
+			dps = append(dps, dpGaugeInt(nowNano, cnt, []otlpKV{strKV("game", g)}))
+		}
+		metrics = append(metrics, gaugeMulti("arcade.game.active_players", dps))
+	}
+
+	if len(hiScoreSnap) > 0 {
+		var dps []any
+		for g, sc := range hiScoreSnap {
+			dps = append(dps, dpGaugeInt(nowNano, sc, []otlpKV{strKV("game", g)}))
+		}
+		metrics = append(metrics, gaugeMulti("arcade.game.high_score", dps))
+	}
+
+	if len(hiSectorSnap) > 0 {
+		var dps []any
+		for g, sec := range hiSectorSnap {
+			dps = append(dps, dpGaugeInt(nowNano, sec, []otlpKV{strKV("game", g)}))
+		}
+		metrics = append(metrics, gaugeMulti("arcade.game.high_sector", dps))
 	}
 
 	mDoc := map[string]any{
@@ -399,6 +671,18 @@ func (e *TelemetryExporter) buildPayloads(nowNano int64) (metricsJSON, tracesJSO
 	if len(spans) > 0 {
 		var otlpSpans []any
 		for _, sp := range spans {
+			attrs := []otlpKV{
+				strKV("game.id", sp.game),
+				strKV("game.event", sp.event),
+				strKV("game.device", sp.device),
+				strKV("game.platform", sp.platform),
+				intKV("game.score", int64(sp.score)),
+				intKV("game.sector", int64(sp.sector)),
+				intKV("game.duration_ms", sp.durationMs),
+			}
+			if sp.view != "" {
+				attrs = append(attrs, strKV("arcade.view", sp.view))
+			}
 			otlpSpans = append(otlpSpans, map[string]any{
 				"traceId":           sp.traceID,
 				"spanId":            sp.spanID,
@@ -406,14 +690,7 @@ func (e *TelemetryExporter) buildPayloads(nowNano int64) (metricsJSON, tracesJSO
 				"kind":              1,
 				"startTimeUnixNano": strconv.FormatInt(sp.startNano, 10),
 				"endTimeUnixNano":   strconv.FormatInt(sp.endNano, 10),
-				"attributes": []otlpKV{
-					strKV("game.id", sp.game),
-					strKV("game.event", sp.event),
-					strKV("game.device", sp.device),
-					intKV("game.score", int64(sp.score)),
-					intKV("game.sector", int64(sp.sector)),
-					intKV("game.duration_ms", sp.durationMs),
-				},
+				"attributes":        attrs,
 			})
 		}
 		tDoc := map[string]any{
@@ -515,6 +792,13 @@ func gaugeInt(name string, nowNano, val int64, attrs []otlpKV) map[string]any {
 	return map[string]any{
 		"name":  name,
 		"gauge": map[string]any{"dataPoints": []any{dpGaugeInt(nowNano, val, attrs)}},
+	}
+}
+
+func gaugeMulti(name string, dps []any) map[string]any {
+	return map[string]any{
+		"name":  name,
+		"gauge": map[string]any{"dataPoints": dps},
 	}
 }
 

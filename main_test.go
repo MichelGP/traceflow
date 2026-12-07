@@ -287,9 +287,15 @@ func TestScoresLeaderboardAndValidation(t *testing.T) {
 func TestTelemetryEndpointAndOTLPFlush(t *testing.T) {
 	var mu sync.Mutex
 	gotPaths := map[string]int{}
+	var metricsPayload string
 	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var buf bytes.Buffer
+		_, _ = buf.ReadFrom(r.Body)
 		mu.Lock()
 		gotPaths[r.URL.Path]++
+		if r.URL.Path == "/v1/metrics" {
+			metricsPayload = buf.String()
+		}
 		mu.Unlock()
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -302,27 +308,36 @@ func TestTelemetryEndpointAndOTLPFlush(t *testing.T) {
 	root := t.TempDir()
 	pStore, _ := NewPatchStore(filepath.Join(root, "patches"))
 	sStore, _ := NewScoreStore(filepath.Join(root, "scores"))
+	_, _ = sStore.Add("saucer-zap", ScoreEntry{Name: "Ace", Score: 4200, Sector: 3})
 	tel := NewTelemetryExporter(TelemetryConfig{
-		Endpoint:      collector.URL,
-		ServiceName:   "traceflow-arcade",
-		Version:       "test",
-		Environment:   "test",
-		FlushInterval: 60 * 1e9,
-		PatchCountFn:  pStore.TotalPatches,
-		ScoreCountFn:  sStore.TotalEntries,
+		Endpoint:       collector.URL,
+		ServiceName:    "traceflow-arcade",
+		Version:        "test",
+		Environment:    "test",
+		FlushInterval:  60 * 1e9,
+		PatchCountFn:   pStore.TotalPatches,
+		ScoreCountFn:   sStore.TotalEntries,
+		ScoresByGameFn: sStore.CountsByGame,
 	})
 	defer tel.Close()
 	h := newServerWithStores(webFS, pStore, sStore, tel)
 
-	// Valid gameplay beacon
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/telemetry", strings.NewReader(`{"game":"dark-matter","event":"gameover","device":"mobile","score":2450,"sector":3,"durationMs":42000}`)))
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("telemetry beacon status = %d, want 204", rec.Code)
+	// Valid gameplay popularity beacons: visit, start, heartbeat, gameover
+	for _, body := range []string{
+		`{"game":"saucer-zap","event":"visit","device":"mobile","platform":"ios","sessionId":"sess-abc1"}`,
+		`{"game":"saucer-zap","event":"start","device":"mobile","platform":"ios","sessionId":"sess-abc1"}`,
+		`{"game":"saucer-zap","event":"heartbeat","device":"mobile","platform":"ios","sessionId":"sess-abc1","durationMs":30000}`,
+		`{"game":"saucer-zap","event":"gameover","device":"mobile","platform":"ios","sessionId":"sess-abc1","score":4200,"sector":3,"durationMs":42000}`,
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/telemetry", strings.NewReader(body)))
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("telemetry beacon status = %d, want 204 (body=%s)", rec.Code, body)
+		}
 	}
 
 	// Invalid event rejected
-	rec = httptest.NewRecorder()
+	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/telemetry", strings.NewReader(`{"game":"dark-matter","event":"bogus"}`)))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid telemetry event status = %d, want 400", rec.Code)
@@ -336,6 +351,19 @@ func TestTelemetryEndpointAndOTLPFlush(t *testing.T) {
 	for _, p := range []string{"/v1/metrics", "/v1/traces", "/v1/logs"} {
 		if gotPaths[p] < 1 {
 			t.Fatalf("expected OTLP POST to %s, got map=%v", p, gotPaths)
+		}
+	}
+	for _, wantMetric := range []string{
+		"arcade.game.events",
+		"arcade.game.playtime_seconds",
+		"arcade.game.run_duration_seconds",
+		"arcade.game.sessions",
+		"arcade.game.active_players",
+		"arcade.game.high_score",
+		"arcade.storage.scores_by_game",
+	} {
+		if !strings.Contains(metricsPayload, wantMetric) {
+			t.Fatalf("OTLP metrics payload missing %q", wantMetric)
 		}
 	}
 }

@@ -31,7 +31,7 @@ const (
 	maxSavedPatches   = 120        // Bounded public patch store cap
 	maxScoreBodyBytes     = 4 * 1024 // 4 KiB per score submission
 	maxScoresPerGame      = 10       // Top 10 leaderboard per game
-	maxScoreGames         = 16       // Matches 4x4 arcade slots
+	maxScoreGames         = 32       // Room for Mobile 4x4 + Desktop editions
 	maxTelemetryBodyBytes = 2 * 1024 // 2 KiB per gameplay beacon
 )
 
@@ -64,6 +64,9 @@ type TelemetryBeacon struct {
 	Game       string `json:"game"`
 	Event      string `json:"event"`
 	Device     string `json:"device"`
+	Platform   string `json:"platform,omitempty"`
+	SessionID  string `json:"sessionId,omitempty"`
+	View       string `json:"view,omitempty"`
 	Score      int    `json:"score"`
 	Sector     int    `json:"sector"`
 	DurationMs int64  `json:"durationMs"`
@@ -83,18 +86,53 @@ func NewPatchStore(dir string) (*PatchStore, error) {
 	return &PatchStore{dir: dir, maxPatches: maxSavedPatches}, nil
 }
 
-// ScoreStore handles bounded top-10 JSON leaderboards per game slug.
+// ScoreStore handles bounded top-10 JSON leaderboards per game slug with in-memory read cache.
 type ScoreStore struct {
 	dir      string
 	maxGames int
 	mu       sync.RWMutex
+	writeMu  sync.Mutex
+	boards   map[string][]ScoreEntry
 }
 
 func NewScoreStore(dir string) (*ScoreStore, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("create score dir: %w", err)
 	}
-	return &ScoreStore{dir: dir, maxGames: maxScoreGames}, nil
+	s := &ScoreStore{
+		dir:      dir,
+		maxGames: maxScoreGames,
+		boards:   make(map[string][]ScoreEntry),
+	}
+	if err := s.loadFromDisk(); err != nil {
+		return nil, fmt.Errorf("load score dir: %w", err)
+	}
+	return s, nil
+}
+
+func (s *ScoreStore) loadFromDisk() error {
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		slug := strings.TrimSuffix(entry.Name(), ".json")
+		if !validIDRe.MatchString(slug) {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(s.dir, entry.Name()))
+		if err != nil {
+			continue
+		}
+		var list []ScoreEntry
+		if json.Unmarshal(raw, &list) == nil {
+			s.boards[slug] = list
+		}
+	}
+	return nil
 }
 
 func slugify(name string) string {
@@ -272,26 +310,22 @@ func (s *PatchStore) Delete(id string) error {
 	return os.Remove(path)
 }
 
+func cloneScores(src []ScoreEntry) []ScoreEntry {
+	if len(src) == 0 {
+		return []ScoreEntry{}
+	}
+	out := make([]ScoreEntry, len(src))
+	copy(out, src)
+	return out
+}
+
 func (s *ScoreStore) List(game string) ([]ScoreEntry, error) {
+	if _, err := safeJSONPath(s.dir, game); err != nil {
+		return nil, err
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	path, err := safeJSONPath(s.dir, game)
-	if err != nil {
-		return nil, err
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return []ScoreEntry{}, nil
-		}
-		return nil, err
-	}
-	var list []ScoreEntry
-	if err := json.Unmarshal(raw, &list); err != nil {
-		return []ScoreEntry{}, nil
-	}
-	return list, nil
+	return cloneScores(s.boards[game]), nil
 }
 
 func sanitizeTag(in string) string {
@@ -308,9 +342,6 @@ func sanitizeTag(in string) string {
 }
 
 func (s *ScoreStore) Add(game string, entry ScoreEntry) ([]ScoreEntry, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	path, err := safeJSONPath(s.dir, game)
 	if err != nil {
 		return nil, err
@@ -328,26 +359,16 @@ func (s *ScoreStore) Add(game string, entry ScoreEntry) ([]ScoreEntry, error) {
 	}
 	entry.CreatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 
-	var list []ScoreEntry
-	if raw, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(raw, &list)
-	} else if errors.Is(err, os.ErrNotExist) {
-		entries, rerr := os.ReadDir(s.dir)
-		if rerr != nil {
-			return nil, rerr
-		}
-		count := 0
-		for _, e := range entries {
-			if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
-				count++
-			}
-		}
-		if count >= s.maxGames {
-			return nil, errors.New("leaderboard game limit reached")
-		}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
+	s.mu.Lock()
+	if _, exists := s.boards[game]; !exists && len(s.boards) >= s.maxGames {
+		s.mu.Unlock()
+		return nil, errors.New("leaderboard game limit reached")
 	}
 
-	list = append(list, entry)
+	list := append(cloneScores(s.boards[game]), entry)
 	sort.SliceStable(list, func(i, j int) bool {
 		if list[i].Score == list[j].Score {
 			return list[i].CreatedAt < list[j].CreatedAt
@@ -358,37 +379,32 @@ func (s *ScoreStore) Add(game string, entry ScoreEntry) ([]ScoreEntry, error) {
 		list = list[:maxScoresPerGame]
 	}
 
-	if err := atomicWriteJSON(path, list); err != nil {
-		return nil, err
+	prev := s.boards[game]
+	s.boards[game] = list
+	snapshot := cloneScores(list)
+	s.mu.Unlock()
+
+	if err := atomicWriteJSON(path, snapshot); err != nil {
+		// Keep in-memory state consistent if disk persistence fails.
+		s.mu.Lock()
+		if len(prev) == 0 {
+			delete(s.boards, game)
+		} else {
+			s.boards[game] = prev
+		}
+		s.mu.Unlock()
+		return nil, fmt.Errorf("persist score: %w", err)
 	}
-	return list, nil
+	return snapshot, nil
 }
 
 func (s *ScoreStore) ListAll() (map[string][]ScoreEntry, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	entries, err := os.ReadDir(s.dir)
-	if err != nil {
-		return nil, err
-	}
-	boards := make(map[string][]ScoreEntry)
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
-			continue
-		}
-		slug := strings.TrimSuffix(entry.Name(), ".json")
-		if !validIDRe.MatchString(slug) {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(s.dir, entry.Name()))
-		if err != nil {
-			continue
-		}
-		var list []ScoreEntry
-		if json.Unmarshal(raw, &list) == nil {
-			boards[slug] = list
-		}
+	boards := make(map[string][]ScoreEntry, len(s.boards))
+	for slug, list := range s.boards {
+		boards[slug] = cloneScores(list)
 	}
 	return boards, nil
 }
@@ -396,25 +412,21 @@ func (s *ScoreStore) ListAll() (map[string][]ScoreEntry, error) {
 func (s *ScoreStore) TotalEntries() int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	entries, err := os.ReadDir(s.dir)
-	if err != nil {
-		return 0
-	}
 	total := 0
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(s.dir, entry.Name()))
-		if err != nil {
-			continue
-		}
-		var list []ScoreEntry
-		if json.Unmarshal(raw, &list) == nil {
-			total += len(list)
-		}
+	for _, list := range s.boards {
+		total += len(list)
 	}
 	return total
+}
+
+func (s *ScoreStore) CountsByGame() map[string]int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make(map[string]int, len(s.boards))
+	for slug, list := range s.boards {
+		out[slug] = len(list)
+	}
+	return out
 }
 
 func (s *PatchStore) TotalPatches() int {
@@ -518,7 +530,12 @@ func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore, tel
 			if created {
 				status = http.StatusCreated
 			}
-			tel.RecordGameEvent("orbital-synth", "patch_saved", "desktop", 0, 0, 0)
+			tel.RecordGameEvent(GameEventInput{
+				Game:     "orbital-synth",
+				Event:    "patch_saved",
+				Device:   "desktop",
+				Platform: "desktop",
+			})
 			writeJSON(w, status, saved)
 
 		default:
@@ -605,17 +622,30 @@ func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore, tel
 				return
 			}
 
-			var req ScoreEntry
+			var req struct {
+				ScoreEntry
+				Device    string `json:"device"`
+				Platform  string `json:"platform"`
+				SessionID string `json:"sessionId"`
+			}
 			if err := json.Unmarshal(raw, &req); err != nil {
 				writeError(w, http.StatusBadRequest, "invalid JSON payload")
 				return
 			}
-			updated, err := scores.Add(game, req)
+			updated, err := scores.Add(game, req.ScoreEntry)
 			if err != nil {
 				writeError(w, http.StatusBadRequest, err.Error())
 				return
 			}
-			tel.RecordGameEvent(game, "score_saved", "desktop", req.Score, req.Sector, 0)
+			tel.RecordGameEvent(GameEventInput{
+				Game:      game,
+				Event:     "score_saved",
+				Device:    req.Device,
+				Platform:  req.Platform,
+				SessionID: req.SessionID,
+				Score:     req.Score,
+				Sector:    req.Sector,
+			})
 			writeJSON(w, http.StatusCreated, map[string]any{"game": game, "scores": updated})
 
 		default:
@@ -648,7 +678,17 @@ func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore, tel
 			writeError(w, http.StatusBadRequest, "invalid telemetry event")
 			return
 		}
-		tel.RecordGameEvent(b.Game, b.Event, b.Device, b.Score, b.Sector, b.DurationMs)
+		tel.RecordGameEvent(GameEventInput{
+			Game:       b.Game,
+			Event:      b.Event,
+			Device:     b.Device,
+			Platform:   b.Platform,
+			SessionID:  b.SessionID,
+			View:       b.View,
+			Score:      b.Score,
+			Sector:     b.Sector,
+			DurationMs: b.DurationMs,
+		})
 		w.WriteHeader(http.StatusNoContent)
 	})
 
@@ -734,14 +774,15 @@ func main() {
 		}
 	}
 	tel := NewTelemetryExporter(TelemetryConfig{
-		Endpoint:      os.Getenv("TRACEFLOW_SELF_OTLP_ENDPOINT"),
-		HeadersRaw:    os.Getenv("TRACEFLOW_SELF_OTLP_HEADERS"),
-		ServiceName:   "traceflow-arcade",
-		Version:       version,
-		Environment:   os.Getenv("TRACEFLOW_ENV"),
-		FlushInterval: flushInterval,
-		PatchCountFn:  patchStore.TotalPatches,
-		ScoreCountFn:  scoreStore.TotalEntries,
+		Endpoint:         os.Getenv("TRACEFLOW_SELF_OTLP_ENDPOINT"),
+		HeadersRaw:       os.Getenv("TRACEFLOW_SELF_OTLP_HEADERS"),
+		ServiceName:      "traceflow-arcade",
+		Version:          version,
+		Environment:      os.Getenv("TRACEFLOW_ENV"),
+		FlushInterval:    flushInterval,
+		PatchCountFn:     patchStore.TotalPatches,
+		ScoreCountFn:     scoreStore.TotalEntries,
+		ScoresByGameFn:   scoreStore.CountsByGame,
 	})
 	defer tel.Close()
 

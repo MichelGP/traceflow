@@ -4,8 +4,10 @@
 
 import { ArcadeAudio } from './audio.js';
 import { SECTORS } from './levels.js';
-import { trackEvent } from '../../../js/telemetry.js';
-import { wireScoreForm } from '../../../js/player.js';
+import { trackEvent, initGameTelemetry } from '../../../js/telemetry.js';
+import { wireScoreForm, submitGameScore, clearScoreFeedback, fetchWithTimeout } from '../../../js/player.js';
+
+initGameTelemetry('core-breaker');
 
 const LOGICAL = 660;
 const CX = LOGICAL / 2;
@@ -893,7 +895,7 @@ class CoreBreakerGame {
   async _refreshLeaderboard() {
     let scores = [];
     try {
-      const res = await fetch('/api/scores/core-breaker', { cache: 'no-store' });
+      const res = await fetchWithTimeout('/api/scores/core-breaker', { cache: 'no-store' }, 5000);
       if (res.ok) {
         const body = await res.json();
         scores = Array.isArray(body.scores) ? body.scores : [];
@@ -910,30 +912,15 @@ class CoreBreakerGame {
     if (!name || this.scoreSubmitted) return;
     this.scoreSubmitted = true;
     this.dom.scoreForm.classList.add('hidden');
-
-    const entry = { name, score: this.score, sector: this.sectorIdx + 1 };
-    const local = this._readLocalScores();
-    local.push(entry);
-    local.sort((a, b) => b.score - a.score);
-    this._writeLocalScores(local.slice(0, 10));
-
-    try {
-      const res = await fetch('/api/scores/core-breaker', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(entry),
-      });
-      if (res.ok) {
-        const body = await res.json();
-        if (Array.isArray(body.scores)) {
-          this._renderLeaderboard(body.scores);
-          return;
-        }
-      }
-    } catch {
-      // Fallback already saved locally
-    }
-    this._renderLeaderboard(local.slice(0, 10));
+    const result = await submitGameScore({
+      game: 'core-breaker',
+      name,
+      score: this.score,
+      sector: this.sectorIdx + 1,
+      localKey: LOCAL_SCORES_KEY,
+      formEl: this.dom.scoreForm,
+    });
+    this._renderLeaderboard(result.scores);
   }
 
   _readLocalScores() {
