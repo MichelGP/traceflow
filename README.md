@@ -2,7 +2,7 @@
 
 A phone-first, zero-dependency **4x4 browser game arcade** served from a single embedded Go binary behind Caddy at [https://traceflow.nl](https://traceflow.nl).
 
-## Mobile 4x4 Arcade (8 / 16 Slots)
+## Mobile 4x4 Arcade (10 / 16 Slots)
 
 1. **Slot 01 - Core Breaker** (`/games/core-breaker/`): Phone-first 360° circular Arkanoid with a one-thumb bottom orbital dial, 8 rotating concentric sectors, 5 radial power-ups, combo synth chimes, and Top 10 leaderboard.
 2. **Slot 02 - Neon Bastion** (`/games/neon-bastion/`): Phone-first tactical tower defense with 4 upgradeable synth turrets (Pulse, Frost, Nova, Prism), balanced Auto-Wave mode with momentum & wave-clear bonuses, 15 waves + Endless, and Top 10 leaderboard.
@@ -12,7 +12,9 @@ A phone-first, zero-dependency **4x4 browser game arcade** served from a single 
 6. **Slot 06 - Neon Sling** (`/games/neon-sling/`): One-thumb pendulum grapple-swing space runner — hold to tether to Anchor Stars, release on the upswing for Supersonic Slings through Golden Boost Gates, and dodge Laser Barriers.
 7. **Slot 07 - Saucer Zap** (`/games/saucer-zap/`): Nonstop neon UFO rail-shooter with twin Plasma Rail-Cannons, Chain-Lightning Hyper-Beam, 4 UFO classes + Armored Motherships, 60 FPS offscreen skyline cache, and Top 10 leaderboard.
 8. **Slot 08 - Tilt Core** (`/games/tilt-core/`): Phone gyroscope neon marble labyrinth using `DeviceOrientationEvent` (with iOS 13+ permission prompt, 1-tap `⌖ Zero` grip calibration, and drag/keyboard fallback), 10 hand-crafted sectors + procedural endless mode, Boost Pads, Void Pits, Laser Gates, Spring Bumpers, and Top 10 leaderboard.
-9. **Slots 09-16**: Open slots ready for future phone games via `web/js/games.js`.
+9. **Slot 09 - Cyber Chess** (`/games/cyber-chess/`): Pure Classic FIDE chess with custom offscreen-cached neon pieces, 4-tier Alpha-Beta + Quiescence Web Worker AI (`DRONE`–`OVERLORD`) with ranked Win-Streak leaderboard, **Live 2P Multiplayer with 6-char Join Key & Invite Link** (`/api/chess/rooms`, instant long-poll sync, server-synced Blitz clocks, Resign/Draw/Rematch), and Local 2P Pass & Play.
+10. **Slot 10 - Neon Pinball** (`/games/neon-pinball/`): *Cyber Grid* portrait arcade pinball powered by a 240 Hz sub-stepped physics engine (swept capsule flippers with angular velocity & cradling, Tri-Core Pop Bumpers, dual slingshots, left/right drop-target banks, Laser Kickback, orbit spinner, 12s Ball Save, **⚡ 3-Ball Multiball**, and Top 10 leaderboard).
+11. **Slots 11-16**: Open slots ready for future phone games via `web/js/games.js`.
 
 ## Desktop Editions (`🖥️ Desktop` Hub)
 

@@ -93,6 +93,28 @@ export const GAMES = [
     scored: true,
     stagePrefix: 'S',
   },
+  {
+    slot: 9,
+    id: 'cyber-chess',
+    title: 'Cyber Chess',
+    tag: 'CHESS · AI · 2P',
+    href: '/games/cyber-chess/',
+    accent: '#f43f5e',
+    preview: 'chess',
+    scored: true,
+    stagePrefix: 'W',
+  },
+  {
+    slot: 10,
+    id: 'neon-pinball',
+    title: 'Neon Pinball',
+    tag: 'ARCADE · FLIPPERS',
+    href: '/games/neon-pinball/',
+    accent: '#f97316',
+    preview: 'pinball',
+    scored: true,
+    stagePrefix: 'X',
+  },
 ];
 
 export const DESKTOP_GAMES = [

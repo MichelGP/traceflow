@@ -118,6 +118,23 @@ func TestHealthAndEmbeddedArcadeAssets(t *testing.T) {
 		{"/games/tilt-core/js/audio.js", "TiltAudio"},
 		{"/games/tilt-core/js/levels.js", "LEVELS"},
 		{"/games/tilt-core/js/game.js", "TiltCoreGame"},
+		// Slot 09: Cyber Chess
+		{"/games/cyber-chess/", "CYBER CHESS"},
+		{"/games/cyber-chess/styles.css", ".chess-shell"},
+		{"/games/cyber-chess/js/engine.js", "ChessEngine"},
+		{"/games/cyber-chess/js/ai.js", "chooseBestMove"},
+		{"/games/cyber-chess/js/ai-worker.js", "chooseBestMove"},
+		{"/games/cyber-chess/js/pieces.js", "PieceSpriteCache"},
+		{"/games/cyber-chess/js/audio.js", "ChessAudio"},
+		{"/games/cyber-chess/js/net.js", "RoomPoller"},
+		{"/games/cyber-chess/js/game.js", "CyberChessGame"},
+		// Slot 10: Neon Pinball
+		{"/games/neon-pinball/", "NEON PINBALL"},
+		{"/games/neon-pinball/styles.css", ".pinball-shell"},
+		{"/games/neon-pinball/js/table.js", "createCyberGridTable"},
+		{"/games/neon-pinball/js/physics.js", "PinballPhysics"},
+		{"/games/neon-pinball/js/audio.js", "PinballAudio"},
+		{"/games/neon-pinball/js/game.js", "NeonPinballGame"},
 		// Desktop Edition: Neon Bastion: Overdrive
 		{"/games/neon-bastion-desktop/", "NEON BASTION: OVERDRIVE"},
 		{"/games/neon-bastion-desktop/styles.css", ".nuke-btn"},
@@ -457,5 +474,121 @@ func TestNameClaimingAndScoreVerification(t *testing.T) {
 	}
 	if len(scoreResp.Scores) != 1 || !scoreResp.Scores[0].Verified || scoreResp.Scores[0].Name != "StyleX" {
 		t.Fatalf("expected verified canonical StyleX score, got %+v", scoreResp.Scores)
+	}
+}
+
+func TestChessMultiplayerRoomsLifecycle(t *testing.T) {
+	h, _, _ := setupEmbeddedServer(t)
+
+	// 1. Host creates a live room as White with 5+3 clock
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms", strings.NewReader(`{"name":"StyleX","side":"w","timeControl":"5+3"}`)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create room status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		Room      ChessRoomSnapshot `json:"room"`
+		Color     string            `json:"color"`
+		SeatToken string            `json:"seatToken"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if len(created.Room.Code) != 6 || created.Color != "w" || created.SeatToken == "" {
+		t.Fatalf("unexpected room create resp: %+v", created)
+	}
+	code := created.Room.Code
+
+	// 2. Guest joins using 6-char Join Key
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms/"+code+"/join", strings.NewReader(`{"name":"Rival"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("join room status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var joined struct {
+		Room      ChessRoomSnapshot `json:"room"`
+		Color     string            `json:"color"`
+		SeatToken string            `json:"seatToken"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &joined); err != nil {
+		t.Fatal(err)
+	}
+	if joined.Color != "b" || joined.Room.Status != "playing" {
+		t.Fatalf("expected guest=b playing, got %+v", joined)
+	}
+
+	// 3. Third player rejected with 409
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms/"+code+"/join", strings.NewReader(`{"name":"Spectator"}`)))
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("3rd player join status = %d, want 409", rec.Code)
+	}
+
+	// 4. Guest starts long-poll waiting for seq > joined.Room.Seq, while White plays e2->e4
+	pollDone := make(chan ChessRoomSnapshot, 1)
+	go func() {
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/chess/rooms/%s?since=%d", code, joined.Room.Seq), nil)
+		req.Header.Set("X-Seat-Token", joined.SeatToken)
+		r := httptest.NewRecorder()
+		h.ServeHTTP(r, req)
+		var out struct {
+			Room ChessRoomSnapshot `json:"room"`
+		}
+		_ = json.Unmarshal(r.Body.Bytes(), &out)
+		pollDone <- out.Room
+	}()
+
+	// Wrong turn (Black trying to move first) -> 409
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms/"+code+"/move",
+		strings.NewReader(fmt.Sprintf(`{"seatToken":%q,"from":"e7","to":"e5","san":"e5"}`, joined.SeatToken))))
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("out-of-turn move status = %d, want 409", rec.Code)
+	}
+
+	// Invalid seat token -> 403
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms/"+code+"/move",
+		strings.NewReader(`{"seatToken":"bogus","from":"e2","to":"e4","san":"e4"}`)))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("bad seat token move status = %d, want 403", rec.Code)
+	}
+
+	// White plays e2->e4 -> wakes up Guest's long-poll immediately!
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms/"+code+"/move",
+		strings.NewReader(fmt.Sprintf(`{"seatToken":%q,"from":"e2","to":"e4","san":"e4"}`, created.SeatToken))))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("white move status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	polled := <-pollDone
+	if len(polled.Moves) != 1 || polled.Moves[0].From != "e2" || polled.Moves[0].To != "e4" || polled.MyColor != "b" {
+		t.Fatalf("unexpected long-poll snapshot: %+v", polled)
+	}
+
+	// 5. White resigns -> Black gets 1.0 point, then both players accept Rematch -> colors swap!
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms/"+code+"/action",
+		strings.NewReader(fmt.Sprintf(`{"seatToken":%q,"action":"resign"}`, created.SeatToken))))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("resign status = %d", rec.Code)
+	}
+	for _, tok := range []string{created.SeatToken, joined.SeatToken} {
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms/"+code+"/action",
+			strings.NewReader(fmt.Sprintf(`{"seatToken":%q,"action":"rematch"}`, tok))))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("rematch status = %d", rec.Code)
+		}
+	}
+	var rematchOut struct {
+		Room ChessRoomSnapshot `json:"room"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &rematchOut); err != nil {
+		t.Fatal(err)
+	}
+	if rematchOut.Room.Status != "playing" || len(rematchOut.Room.Moves) != 0 || rematchOut.Room.MyColor != "w" || rematchOut.Room.White.Score != 1 {
+		t.Fatalf("expected swapped rematch with score preserved, got %+v", rematchOut.Room)
 	}
 }

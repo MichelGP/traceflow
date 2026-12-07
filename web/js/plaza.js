@@ -1218,6 +1218,142 @@ function drawTiltPreview(ctx, t) {
   ctx.restore();
 }
 
+function drawChessPreview(ctx, t) {
+  ctx.clearRect(0, 0, 240, 240);
+  const bx = 52;
+  const by = 32;
+  const cell = 34;
+
+  // Mini 4x4 neon chessboard slice
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 4; c++) {
+      ctx.fillStyle = ((r + c) & 1) === 0 ? '#162442' : '#091021';
+      ctx.fillRect(bx + c * cell, by + r * cell, cell, cell);
+    }
+  }
+  ctx.strokeStyle = 'rgba(244, 63, 94, 0.55)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(bx, by, cell * 4, cell * 4);
+
+  // Crimson King in upper-right square with pulsing check ring
+  const kx = bx + 2.5 * cell;
+  const ky = by + 0.5 * cell;
+  const pulse = 0.5 + 0.5 * Math.sin(t * 5);
+  ctx.strokeStyle = `rgba(244, 63, 94, ${0.4 + 0.5 * pulse})`;
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(bx + 2 * cell + 2, by + 2, cell - 4, cell - 4);
+  ctx.fillStyle = '#23081a';
+  ctx.strokeStyle = '#fb7185';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.arc(kx, ky + 4, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = '#fde047';
+  ctx.beginPath();
+  ctx.moveTo(kx, ky - 11); ctx.lineTo(kx, ky - 2);
+  ctx.moveTo(kx - 4, ky - 7); ctx.lineTo(kx + 4, ky - 7);
+  ctx.stroke();
+
+  // Animated Cyan Knight executing a classic L-jump!
+  const ph = (t * 0.85) % 2;
+  const u = ph < 1 ? Math.min(1, ph * 1.6) : Math.min(1, (ph - 1) * 1.6);
+  const ease = 1 - Math.pow(1 - u, 3);
+  const p0 = { x: bx + 0.5 * cell, y: by + 3.5 * cell };
+  const p1 = { x: bx + 1.5 * cell, y: by + 1.5 * cell };
+  const from = ph < 1 ? p0 : p1;
+  const to = ph < 1 ? p1 : p0;
+  const nx = from.x + (to.x - from.x) * ease;
+  const ny = from.y + (to.y - from.y) * ease;
+
+  // Circuit L-path highlight
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.moveTo(p0.x, p0.y);
+  ctx.lineTo(p0.x, p1.y);
+  ctx.lineTo(p1.x, p1.y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Cyan piece halo & silhouette
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+  ctx.beginPath();
+  ctx.arc(nx, ny, 14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#0b2239';
+  ctx.strokeStyle = '#7dd3fc';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.arc(nx, ny, 9.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#e0f2fe';
+  ctx.beginPath();
+  ctx.arc(nx, ny, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawPinballPreview(ctx, t) {
+  ctx.clearRect(0, 0, 240, 240);
+
+  // Portrait cabinet frame outline
+  ctx.fillStyle = 'rgba(7, 12, 24, 0.85)';
+  ctx.strokeStyle = 'rgba(249, 115, 22, 0.52)';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.roundRect(54, 24, 132, 152, [58, 58, 12, 12]);
+  ctx.fill();
+  ctx.stroke();
+
+  // Tri-Core glowing bumpers
+  const bumpers = [
+    { x: 96, y: 74, col: '#22d3ee', ph: 0 },
+    { x: 144, y: 74, col: '#e879f9', ph: 2.1 },
+    { x: 120, y: 108, col: '#facc15', ph: 4.2 },
+  ];
+  for (const bm of bumpers) {
+    const hit = Math.max(0, Math.sin(t * 4.5 + bm.ph));
+    const r = 11 + hit * 2;
+    ctx.fillStyle = hit > 0.7 ? bm.col : '#0b1328';
+    ctx.strokeStyle = bm.col;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(bm.x, bm.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Snapping neon flippers
+  const fl = Math.sin(t * 5.2) > 0.45 ? -0.45 : 0.36;
+  const fr = Math.sin(t * 5.2 + 1.8) > 0.45 ? Math.PI + 0.45 : Math.PI - 0.36;
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#22d3ee';
+  ctx.beginPath();
+  ctx.moveTo(80, 150);
+  ctx.lineTo(80 + Math.cos(fl) * 32, 150 + Math.sin(fl) * 32);
+  ctx.stroke();
+  ctx.strokeStyle = '#fb923c';
+  ctx.beginPath();
+  ctx.moveTo(160, 150);
+  ctx.lineTo(160 + Math.cos(fr) * 32, 150 + Math.sin(fr) * 32);
+  ctx.stroke();
+
+  // Ricocheting glowing pinball
+  const bx = 120 + Math.sin(t * 3.8) * 34;
+  const by = 96 + Math.cos(t * 5.1) * 42;
+  ctx.fillStyle = 'rgba(224, 242, 254, 0.28)';
+  ctx.beginPath();
+  ctx.arc(bx, by, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#e0f2fe';
+  ctx.beginPath();
+  ctx.arc(bx, by, 5.5, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function tick(now) {
   const t = now * 0.001;
   drawBg(t);
@@ -1232,6 +1368,8 @@ function tick(now) {
     else if (p.type === 'sling') drawSlingPreview(p.ctx, t);
     else if (p.type === 'saucer') drawSaucerPreview(p.ctx, t);
     else if (p.type === 'tilt') drawTiltPreview(p.ctx, t);
+    else if (p.type === 'chess') drawChessPreview(p.ctx, t);
+    else if (p.type === 'pinball') drawPinballPreview(p.ctx, t);
   }
   requestAnimationFrame(tick);
 }

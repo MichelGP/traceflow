@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -479,6 +480,7 @@ func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore, nam
 	_ = mime.AddExtensionType(".css", "text/css; charset=utf-8")
 
 	mux := http.NewServeMux()
+	chessRooms := NewChessRoomStore()
 
 	healthHandler := func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -740,6 +742,197 @@ func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore, nam
 
 		default:
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+	})
+
+	// Live multiplayer Cyber Chess rooms (/api/chess/rooms, /api/chess/rooms/{code}[/join|/move|/action])
+	mux.HandleFunc("/api/chess/rooms", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		raw, err := io.ReadAll(io.LimitReader(r.Body, maxChessBodyBytes+1))
+		if err != nil || len(raw) > maxChessBodyBytes {
+			writeError(w, http.StatusBadRequest, "invalid room payload")
+			return
+		}
+		var req struct {
+			Name        string `json:"name"`
+			ClaimToken  string `json:"claimToken"`
+			Side        string `json:"side"`
+			TimeControl string `json:"timeControl"`
+		}
+		if err := json.Unmarshal(raw, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+		displayName := sanitizeTag(req.Name)
+		verified := false
+		if names != nil && displayName != "" {
+			if canonical, isVer, err := names.CheckScoreAuth(displayName, req.ClaimToken); err == nil {
+				displayName = canonical
+				verified = isVer
+			}
+		}
+		snap, side, seatTok, err := chessRooms.Create(displayName, verified, req.Side, req.TimeControl)
+		if err != nil {
+			if errors.Is(err, errRoomCap) {
+				writeError(w, http.StatusServiceUnavailable, err.Error())
+				return
+			}
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{
+			"room":      snap,
+			"color":     side,
+			"seatToken": seatTok,
+		})
+	})
+
+	mux.HandleFunc("/api/chess/rooms/", func(w http.ResponseWriter, r *http.Request) {
+		rest := strings.TrimPrefix(r.URL.Path, "/api/chess/rooms/")
+		parts := strings.Split(strings.Trim(rest, "/"), "/")
+		if len(parts) < 1 || len(parts) > 2 {
+			writeError(w, http.StatusNotFound, "invalid chess room path")
+			return
+		}
+		code := strings.ToUpper(strings.TrimSpace(parts[0]))
+		if !validChessCodeRe.MatchString(code) {
+			writeError(w, http.StatusBadRequest, "invalid 6-character join key")
+			return
+		}
+		sub := ""
+		if len(parts) == 2 {
+			sub = parts[1]
+		}
+
+		// GET /api/chess/rooms/{code}?since=<seq>
+		if sub == "" {
+			if r.Method != http.MethodGet {
+				writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+				return
+			}
+			since := 0
+			if rawSince := r.URL.Query().Get("since"); rawSince != "" {
+				if n, err := strconv.Atoi(rawSince); err == nil && n > 0 {
+					since = n
+				}
+			}
+			seatTok := strings.TrimSpace(r.Header.Get("X-Seat-Token"))
+			snap, err := chessRooms.WaitState(r.Context(), code, since, seatTok)
+			if err != nil {
+				if errors.Is(err, errRoomNotFound) {
+					writeError(w, http.StatusNotFound, err.Error())
+					return
+				}
+				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					return
+				}
+				writeError(w, http.StatusInternalServerError, "failed to fetch room state")
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, http.StatusOK, map[string]any{"room": snap})
+			return
+		}
+
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		raw, err := io.ReadAll(io.LimitReader(r.Body, maxChessBodyBytes+1))
+		if err != nil || len(raw) > maxChessBodyBytes {
+			writeError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+
+		switch sub {
+		case "join":
+			var req struct {
+				Name       string `json:"name"`
+				ClaimToken string `json:"claimToken"`
+				SeatToken  string `json:"seatToken"`
+			}
+			if err := json.Unmarshal(raw, &req); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid JSON payload")
+				return
+			}
+			displayName := sanitizeTag(req.Name)
+			verified := false
+			if names != nil && displayName != "" {
+				if canonical, isVer, err := names.CheckScoreAuth(displayName, req.ClaimToken); err == nil {
+					displayName = canonical
+					verified = isVer
+				}
+			}
+			snap, color, seatTok, err := chessRooms.Join(code, displayName, verified, req.SeatToken)
+			if err != nil {
+				switch {
+				case errors.Is(err, errRoomNotFound):
+					writeError(w, http.StatusNotFound, err.Error())
+				case errors.Is(err, errRoomFull):
+					writeError(w, http.StatusConflict, err.Error())
+				default:
+					writeError(w, http.StatusBadRequest, err.Error())
+				}
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"room":      snap,
+				"color":     color,
+				"seatToken": seatTok,
+			})
+
+		case "move":
+			var req ChessMoveInput
+			if err := json.Unmarshal(raw, &req); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid JSON payload")
+				return
+			}
+			snap, err := chessRooms.SubmitMove(code, req)
+			if err != nil {
+				switch {
+				case errors.Is(err, errRoomNotFound):
+					writeError(w, http.StatusNotFound, err.Error())
+				case errors.Is(err, errSeatAuth):
+					writeError(w, http.StatusForbidden, err.Error())
+				case errors.Is(err, errNotYourTurn), errors.Is(err, errGameNotActive):
+					writeError(w, http.StatusConflict, err.Error())
+				default:
+					writeError(w, http.StatusBadRequest, err.Error())
+				}
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"room": snap})
+
+		case "action":
+			var req struct {
+				SeatToken string `json:"seatToken"`
+				Action    string `json:"action"`
+			}
+			if err := json.Unmarshal(raw, &req); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid JSON payload")
+				return
+			}
+			snap, err := chessRooms.Action(code, req.SeatToken, req.Action)
+			if err != nil {
+				switch {
+				case errors.Is(err, errRoomNotFound):
+					writeError(w, http.StatusNotFound, err.Error())
+				case errors.Is(err, errSeatAuth):
+					writeError(w, http.StatusForbidden, err.Error())
+				case errors.Is(err, errGameNotActive):
+					writeError(w, http.StatusConflict, err.Error())
+				default:
+					writeError(w, http.StatusBadRequest, err.Error())
+				}
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"room": snap})
+
+		default:
+			writeError(w, http.StatusNotFound, "unknown chess room endpoint")
 		}
 	})
 

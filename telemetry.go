@@ -218,12 +218,18 @@ func classifyRoute(path string) string {
 		return "game:saucer-zap"
 	case strings.HasPrefix(path, "/games/tilt-core"):
 		return "game:tilt-core"
+	case strings.HasPrefix(path, "/games/cyber-chess"):
+		return "game:cyber-chess"
+	case strings.HasPrefix(path, "/games/neon-pinball"):
+		return "game:neon-pinball"
 	case strings.HasPrefix(path, "/api/patches"):
 		return "api:patches"
 	case strings.HasPrefix(path, "/api/scores"):
 		return "api:scores"
 	case strings.HasPrefix(path, "/api/names"):
 		return "api:names"
+	case strings.HasPrefix(path, "/api/chess"):
+		return "api:chess"
 	case path == "/api/telemetry":
 		return "api:telemetry"
 	case path == "/healthz" || path == "/api/health":
@@ -237,7 +243,7 @@ func classifyRoute(path string) string {
 
 func classifyGameSlug(slug string) string {
 	switch strings.TrimSpace(slug) {
-	case "arcade", "orbital-synth", "core-breaker", "neon-bastion", "neon-bastion-desktop", "pulse-snake", "out-of-the-box", "dark-matter", "neon-sling", "saucer-zap", "tilt-core":
+	case "arcade", "orbital-synth", "core-breaker", "neon-bastion", "neon-bastion-desktop", "pulse-snake", "out-of-the-box", "dark-matter", "neon-sling", "saucer-zap", "tilt-core", "cyber-chess", "neon-pinball":
 		return strings.TrimSpace(slug)
 	default:
 		return "other"
