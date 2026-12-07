@@ -1,4 +1,4 @@
-// Neon Pinball — Procedural Web Audio Pinball Soundboard with Global iOS Unlock.
+// Neon Pinball v2 — Procedural Web Audio Pinball Soundboard with Global iOS Unlock.
 
 import { unlockIOSAudio } from '../../../js/ios-audio.js';
 
@@ -35,7 +35,7 @@ export class PinballAudio {
   }
 
   flipper() {
-    this._tone(175, 72, 0.055, 'square', 0.12);
+    this._tone(175, 72, 0.05, 'square', 0.12);
     this._tone(520, 260, 0.03, 'triangle', 0.07);
   }
 
@@ -45,14 +45,30 @@ export class PinballAudio {
   }
 
   bumper(combo = 1) {
-    const pitch = Math.min(2.2, 1 + (combo - 1) * 0.07);
-    this._tone(240 * pitch, 90, 0.09, 'triangle', 0.18);
+    const pitch = Math.min(2.1, 1 + (combo - 1) * 0.07);
+    this._tone(240 * pitch, 90, 0.09, 'triangle', 0.17);
     this._tone(520 * pitch, 820 * pitch, 0.08, 'sine', 0.11, 0.005);
   }
 
   slingshot() {
-    this._tone(340, 140, 0.08, 'sawtooth', 0.14);
-    this._tone(720, 390, 0.055, 'square', 0.08);
+    this._tone(340, 140, 0.08, 'sawtooth', 0.13);
+    this._tone(720, 390, 0.055, 'square', 0.07);
+  }
+
+  ramp(combo = 1) {
+    const base = 360 * Math.pow(1.12, Math.min(8, combo - 1));
+    this._tone(base, base * 1.9, 0.24, 'sawtooth', 0.1);
+    this._tone(base * 1.5, base * 2.4, 0.2, 'triangle', 0.11, 0.06);
+  }
+
+  jackpot() {
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((n, i) => {
+      this._tone(n, n * 1.02, 0.22, 'sawtooth', 0.11, i * 0.05);
+    });
+  }
+
+  skillShot() {
+    [659.25, 880, 1318.5].forEach((n, i) => this._tone(n, n, 0.18, 'triangle', 0.14, i * 0.055));
   }
 
   target(bankDone = false) {
@@ -74,17 +90,18 @@ export class PinballAudio {
   }
 
   spinnerTick() {
-    this._tone(1120, 840, 0.025, 'square', 0.055);
+    this._tone(1120, 840, 0.025, 'square', 0.05);
   }
 
   kickback() {
-    this._tone(160, 920, 0.2, 'sawtooth', 0.16);
+    this._tone(160, 920, 0.2, 'sawtooth', 0.15);
     this._tone(480, 1180, 0.16, 'triangle', 0.11, 0.02);
   }
 
   multiball() {
-    const notes = [330, 440, 554.37, 659.25, 880, 1108.73];
-    notes.forEach((n, i) => this._tone(n, n * 1.04, 0.22, 'sawtooth', 0.11, i * 0.065));
+    [330, 440, 554.37, 659.25, 880, 1108.73].forEach((n, i) => {
+      this._tone(n, n * 1.04, 0.22, 'sawtooth', 0.11, i * 0.065);
+    });
   }
 
   ballSave() {
@@ -92,15 +109,11 @@ export class PinballAudio {
     this._tone(659.25, 1318.5, 0.18, 'sine', 0.11, 0.07);
   }
 
-  nudge() {
-    this._tone(95, 48, 0.09, 'triangle', 0.16);
-  }
-
+  nudge() { this._tone(95, 48, 0.09, 'triangle', 0.15); }
   tilt() {
     this._tone(180, 95, 0.35, 'sawtooth', 0.16);
     this._tone(120, 62, 0.38, 'square', 0.12, 0.08);
   }
-
   drain() {
     this._tone(310, 110, 0.28, 'sawtooth', 0.12);
     this._tone(210, 72, 0.32, 'triangle', 0.11, 0.12);

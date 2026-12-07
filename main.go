@@ -485,7 +485,26 @@ func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore, nam
 	_ = mime.AddExtensionType(".txt", "text/plain; charset=utf-8")
 
 	mux := http.NewServeMux()
-	chessRooms := NewChessRoomStore()
+	baseDataDir := ""
+	if store != nil && store.dir != "" {
+		baseDataDir = filepath.Dir(store.dir)
+	}
+	chessFile := ""
+	shipFile := ""
+	if baseDataDir != "" {
+		chessFile = filepath.Join(baseDataDir, "chess-rooms.json")
+		shipFile = filepath.Join(baseDataDir, "ship-rooms.json")
+	}
+	chessRooms, err := NewChessRoomStore(chessFile)
+	if err != nil {
+		log.Printf("chess rooms init warning: %v (falling back to memory)", err)
+		chessRooms, _ = NewChessRoomStore("")
+	}
+	shipRooms, err := NewShipRoomStore(shipFile)
+	if err != nil {
+		log.Printf("ship rooms init warning: %v (falling back to memory)", err)
+		shipRooms, _ = NewShipRoomStore("")
+	}
 
 	healthHandler := func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -764,6 +783,7 @@ func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore, nam
 		var req struct {
 			Name        string `json:"name"`
 			ClaimToken  string `json:"claimToken"`
+			DeviceID    string `json:"deviceId"`
 			Side        string `json:"side"`
 			TimeControl string `json:"timeControl"`
 		}
@@ -779,7 +799,7 @@ func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore, nam
 				verified = isVer
 			}
 		}
-		snap, side, seatTok, err := chessRooms.Create(displayName, verified, req.Side, req.TimeControl)
+		snap, side, seatTok, err := chessRooms.Create(displayName, verified, req.DeviceID, req.Side, req.TimeControl)
 		if err != nil {
 			if errors.Is(err, errRoomCap) {
 				writeError(w, http.StatusServiceUnavailable, err.Error())
@@ -855,9 +875,11 @@ func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore, nam
 		switch sub {
 		case "join":
 			var req struct {
-				Name       string `json:"name"`
-				ClaimToken string `json:"claimToken"`
-				SeatToken  string `json:"seatToken"`
+				Name         string `json:"name"`
+				ClaimToken   string `json:"claimToken"`
+				DeviceID     string `json:"deviceId"`
+				SeatToken    string `json:"seatToken"`
+				ReclaimColor string `json:"reclaimColor"`
 			}
 			if err := json.Unmarshal(raw, &req); err != nil {
 				writeError(w, http.StatusBadRequest, "invalid JSON payload")
@@ -871,23 +893,25 @@ func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore, nam
 					verified = isVer
 				}
 			}
-			snap, color, seatTok, err := chessRooms.Join(code, displayName, verified, req.SeatToken)
+			res, err := chessRooms.Join(code, ChessJoinInput{
+				Name:          displayName,
+				Verified:      verified,
+				DeviceID:      req.DeviceID,
+				ExistingToken: req.SeatToken,
+				ReclaimColor:  req.ReclaimColor,
+			})
 			if err != nil {
 				switch {
 				case errors.Is(err, errRoomNotFound):
 					writeError(w, http.StatusNotFound, err.Error())
-				case errors.Is(err, errRoomFull):
-					writeError(w, http.StatusConflict, err.Error())
+				case errors.Is(err, errSeatProtected):
+					writeError(w, http.StatusForbidden, err.Error())
 				default:
 					writeError(w, http.StatusBadRequest, err.Error())
 				}
 				return
 			}
-			writeJSON(w, http.StatusOK, map[string]any{
-				"room":      snap,
-				"color":     color,
-				"seatToken": seatTok,
-			})
+			writeJSON(w, http.StatusOK, res)
 
 		case "move":
 			var req ChessMoveInput
@@ -938,6 +962,226 @@ func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore, nam
 
 		default:
 			writeError(w, http.StatusNotFound, "unknown chess room endpoint")
+		}
+	})
+
+	// Multi-day Ship Battle (Space Zeeslag) fog-of-war rooms (/api/ships/rooms, /api/ships/rooms/{code}[/join|/place|/fire|/action])
+	mux.HandleFunc("/api/ships/rooms", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		raw, err := io.ReadAll(io.LimitReader(r.Body, maxShipBodyBytes+1))
+		if err != nil || len(raw) > maxShipBodyBytes {
+			writeError(w, http.StatusBadRequest, "invalid room payload")
+			return
+		}
+		var req struct {
+			Name       string `json:"name"`
+			ClaimToken string `json:"claimToken"`
+			DeviceID   string `json:"deviceId"`
+		}
+		if err := json.Unmarshal(raw, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+		displayName := sanitizeTag(req.Name)
+		verified := false
+		if names != nil && displayName != "" {
+			if canonical, isVer, err := names.CheckScoreAuth(displayName, req.ClaimToken); err == nil {
+				displayName = canonical
+				verified = isVer
+			}
+		}
+		snap, role, seatTok, err := shipRooms.Create(displayName, verified, req.DeviceID)
+		if err != nil {
+			if errors.Is(err, errShipRoomCap) {
+				writeError(w, http.StatusServiceUnavailable, err.Error())
+				return
+			}
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{
+			"room":      snap,
+			"role":      role,
+			"seatToken": seatTok,
+		})
+	})
+
+	mux.HandleFunc("/api/ships/rooms/", func(w http.ResponseWriter, r *http.Request) {
+		rest := strings.TrimPrefix(r.URL.Path, "/api/ships/rooms/")
+		parts := strings.Split(strings.Trim(rest, "/"), "/")
+		if len(parts) < 1 || len(parts) > 2 {
+			writeError(w, http.StatusNotFound, "invalid ship room path")
+			return
+		}
+		code := strings.ToUpper(strings.TrimSpace(parts[0]))
+		if !validChessCodeRe.MatchString(code) {
+			writeError(w, http.StatusBadRequest, "invalid 6-character join key")
+			return
+		}
+		sub := ""
+		if len(parts) == 2 {
+			sub = parts[1]
+		}
+
+		if sub == "" {
+			if r.Method != http.MethodGet {
+				writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+				return
+			}
+			since := 0
+			if rawSince := r.URL.Query().Get("since"); rawSince != "" {
+				if n, err := strconv.Atoi(rawSince); err == nil && n > 0 {
+					since = n
+				}
+			}
+			seatTok := strings.TrimSpace(r.Header.Get("X-Seat-Token"))
+			snap, err := shipRooms.WaitState(r.Context(), code, since, seatTok)
+			if err != nil {
+				if errors.Is(err, errShipRoomNotFound) {
+					writeError(w, http.StatusNotFound, err.Error())
+					return
+				}
+				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					return
+				}
+				writeError(w, http.StatusInternalServerError, "failed to fetch room state")
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, http.StatusOK, map[string]any{"room": snap})
+			return
+		}
+
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		raw, err := io.ReadAll(io.LimitReader(r.Body, maxShipBodyBytes+1))
+		if err != nil || len(raw) > maxShipBodyBytes {
+			writeError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+
+		switch sub {
+		case "join":
+			var req struct {
+				Name        string `json:"name"`
+				ClaimToken  string `json:"claimToken"`
+				DeviceID    string `json:"deviceId"`
+				SeatToken   string `json:"seatToken"`
+				ReclaimRole string `json:"reclaimRole"`
+			}
+			if err := json.Unmarshal(raw, &req); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid JSON payload")
+				return
+			}
+			displayName := sanitizeTag(req.Name)
+			verified := false
+			if names != nil && displayName != "" {
+				if canonical, isVer, err := names.CheckScoreAuth(displayName, req.ClaimToken); err == nil {
+					displayName = canonical
+					verified = isVer
+				}
+			}
+			res, err := shipRooms.Join(code, ShipJoinInput{
+				Name:          displayName,
+				Verified:      verified,
+				DeviceID:      req.DeviceID,
+				ExistingToken: req.SeatToken,
+				ReclaimRole:   req.ReclaimRole,
+			})
+			if err != nil {
+				switch {
+				case errors.Is(err, errShipRoomNotFound):
+					writeError(w, http.StatusNotFound, err.Error())
+				case errors.Is(err, errShipSeatProtected):
+					writeError(w, http.StatusForbidden, err.Error())
+				default:
+					writeError(w, http.StatusBadRequest, err.Error())
+				}
+				return
+			}
+			writeJSON(w, http.StatusOK, res)
+
+		case "place":
+			var req struct {
+				SeatToken string          `json:"seatToken"`
+				Fleet     []ShipPlacement `json:"fleet"`
+			}
+			if err := json.Unmarshal(raw, &req); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid JSON payload")
+				return
+			}
+			snap, err := shipRooms.PlaceFleet(code, req.SeatToken, req.Fleet)
+			if err != nil {
+				switch {
+				case errors.Is(err, errShipRoomNotFound):
+					writeError(w, http.StatusNotFound, err.Error())
+				case errors.Is(err, errShipSeatAuth):
+					writeError(w, http.StatusForbidden, err.Error())
+				case errors.Is(err, errShipAlreadyPlaced):
+					writeError(w, http.StatusConflict, err.Error())
+				default:
+					writeError(w, http.StatusBadRequest, err.Error())
+				}
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"room": snap})
+
+		case "fire":
+			var req struct {
+				SeatToken string `json:"seatToken"`
+				X         int    `json:"x"`
+				Y         int    `json:"y"`
+			}
+			if err := json.Unmarshal(raw, &req); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid JSON payload")
+				return
+			}
+			snap, shot, err := shipRooms.Fire(code, req.SeatToken, req.X, req.Y)
+			if err != nil {
+				switch {
+				case errors.Is(err, errShipRoomNotFound):
+					writeError(w, http.StatusNotFound, err.Error())
+				case errors.Is(err, errShipSeatAuth):
+					writeError(w, http.StatusForbidden, err.Error())
+				case errors.Is(err, errShipNotPlaying), errors.Is(err, errShipNotYourTurn), errors.Is(err, errShipDuplicateShot):
+					writeError(w, http.StatusConflict, err.Error())
+				default:
+					writeError(w, http.StatusBadRequest, err.Error())
+				}
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"room": snap, "shot": shot})
+
+		case "action":
+			var req struct {
+				SeatToken string `json:"seatToken"`
+				Action    string `json:"action"`
+			}
+			if err := json.Unmarshal(raw, &req); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid JSON payload")
+				return
+			}
+			snap, err := shipRooms.Action(code, req.SeatToken, req.Action)
+			if err != nil {
+				switch {
+				case errors.Is(err, errShipRoomNotFound):
+					writeError(w, http.StatusNotFound, err.Error())
+				case errors.Is(err, errShipSeatAuth):
+					writeError(w, http.StatusForbidden, err.Error())
+				default:
+					writeError(w, http.StatusBadRequest, err.Error())
+				}
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"room": snap})
+
+		default:
+			writeError(w, http.StatusNotFound, "unknown ship room endpoint")
 		}
 	})
 

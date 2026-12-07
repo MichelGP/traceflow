@@ -115,6 +115,17 @@ export const GAMES = [
     scored: true,
     stagePrefix: 'X',
   },
+  {
+    slot: 11,
+    id: 'ship-battle',
+    title: 'Ship Battle',
+    tag: 'SPACE · 2P · AI',
+    href: '/games/ship-battle/',
+    accent: '#38bdf8',
+    preview: 'shipbattle',
+    scored: true,
+    stagePrefix: 'ACC ',
+  },
 ];
 
 export const DESKTOP_GAMES = [

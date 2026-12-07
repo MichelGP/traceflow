@@ -147,6 +147,13 @@ func TestHealthAndEmbeddedArcadeAssets(t *testing.T) {
 		{"/games/neon-pinball/js/physics.js", "PinballPhysics"},
 		{"/games/neon-pinball/js/audio.js", "PinballAudio"},
 		{"/games/neon-pinball/js/game.js", "NeonPinballGame"},
+		// Slot 11: Ship Battle
+		{"/games/ship-battle/", "SHIP BATTLE"},
+		{"/games/ship-battle/styles.css", ".battle-shell"},
+		{"/games/ship-battle/js/fleet.js", "ShipBattleAI"},
+		{"/games/ship-battle/js/net.js", "ShipRoomPoller"},
+		{"/games/ship-battle/js/audio.js", "ShipAudio"},
+		{"/games/ship-battle/js/game.js", "ShipBattleGame"},
 		// Desktop Edition: Neon Bastion: Overdrive
 		{"/games/neon-bastion-desktop/", "NEON BASTION: OVERDRIVE"},
 		{"/games/neon-bastion-desktop/styles.css", ".nuke-btn"},
@@ -505,11 +512,25 @@ func TestNameClaimingAndScoreVerification(t *testing.T) {
 }
 
 func TestChessMultiplayerRoomsLifecycle(t *testing.T) {
-	h, _, _ := setupEmbeddedServer(t)
+	h, pStore, _ := setupEmbeddedServer(t)
 
-	// 1. Host creates a live room as White with 5+3 clock
+	// 0. Claim StyleX so we can verify Layer 3 cross-device reconnect & claimed-seat protection!
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms", strings.NewReader(`{"name":"StyleX","side":"w","timeControl":"5+3"}`)))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/names/claim", strings.NewReader(`{"name":"StyleX"}`)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("claim StyleX status = %d", rec.Code)
+	}
+	var claimedTag struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &claimedTag); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Host creates a persistent live room as White with 5+3 clock + deviceId + claimed tag
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms",
+		strings.NewReader(fmt.Sprintf(`{"name":"StyleX","claimToken":%q,"deviceId":"dev-host-1","side":"w","timeControl":"5+3"}`, claimedTag.Token))))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create room status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -521,22 +542,19 @@ func TestChessMultiplayerRoomsLifecycle(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
-	if len(created.Room.Code) != 6 || created.Color != "w" || created.SeatToken == "" {
+	if len(created.Room.Code) != 6 || created.Color != "w" || created.SeatToken == "" || !created.Room.White.Verified {
 		t.Fatalf("unexpected room create resp: %+v", created)
 	}
 	code := created.Room.Code
 
-	// 2. Guest joins using 6-char Join Key
+	// 2. Guest joins using 6-char Join Key with deviceId
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms/"+code+"/join", strings.NewReader(`{"name":"Rival"}`)))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms/"+code+"/join",
+		strings.NewReader(`{"name":"Rival","deviceId":"dev-guest-1"}`)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("join room status = %d, body = %s", rec.Code, rec.Body.String())
 	}
-	var joined struct {
-		Room      ChessRoomSnapshot `json:"room"`
-		Color     string            `json:"color"`
-		SeatToken string            `json:"seatToken"`
-	}
+	var joined ChessJoinResult
 	if err := json.Unmarshal(rec.Body.Bytes(), &joined); err != nil {
 		t.Fatal(err)
 	}
@@ -544,18 +562,86 @@ func TestChessMultiplayerRoomsLifecycle(t *testing.T) {
 		t.Fatalf("expected guest=b playing, got %+v", joined)
 	}
 
-	// 3. Third player rejected with 409
+	// 3a. Layer 2 recovery: Guest reconnects from same device WITHOUT seatToken -> seamless auto-resume!
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms/"+code+"/join", strings.NewReader(`{"name":"Spectator"}`)))
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("3rd player join status = %d, want 409", rec.Code)
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms/"+code+"/join",
+		strings.NewReader(`{"name":"Rival","deviceId":"dev-guest-1"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("deviceId reconnect status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var devRec ChessJoinResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &devRec); err != nil {
+		t.Fatal(err)
+	}
+	if devRec.Color != "b" || devRec.SeatToken != joined.SeatToken {
+		t.Fatalf("expected deviceId auto-resume as b, got %+v", devRec)
 	}
 
-	// 4. Guest starts long-poll waiting for seq > joined.Room.Seq, while White plays e2->e4
+	// 3b. Layer 3 recovery: Host reconnects from a BRAND NEW device using claimed tag token -> auto-resume as White!
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms/"+code+"/join",
+		strings.NewReader(fmt.Sprintf(`{"name":"stylex","claimToken":%q,"deviceId":"dev-host-phone2"}`, claimedTag.Token))))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("claimed-tag reconnect status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var tagRec ChessJoinResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &tagRec); err != nil {
+		t.Fatal(err)
+	}
+	if tagRec.Color != "w" || tagRec.SeatToken != created.SeatToken {
+		t.Fatalf("expected claimed-tag cross-device auto-resume as w, got %+v", tagRec)
+	}
+
+	// 3c. Layer 4 lockout-proof recovery: unknown 3rd device gets 200 OK + needsSeatPick (NO dead-end 409!)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms/"+code+"/join",
+		strings.NewReader(`{"name":"NewPhone","deviceId":"dev-unknown-3"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("3rd device join status = %d, want 200 with needsSeatPick", rec.Code)
+	}
+	var third ChessJoinResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &third); err != nil {
+		t.Fatal(err)
+	}
+	if !third.NeedsSeatPick || third.SeatToken != "" {
+		t.Fatalf("expected needsSeatPick=true, got %+v", third)
+	}
+
+	// 3d. Reclaiming a claimed ✓ seat without token is blocked with 403, while spectator succeeds (200)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms/"+code+"/join",
+		strings.NewReader(`{"name":"Stranger","deviceId":"dev-unknown-3","reclaimColor":"w"}`)))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("reclaim claimed white seat status = %d, want 403", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms/"+code+"/join",
+		strings.NewReader(`{"name":"Watcher","reclaimColor":"spectator"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("spectator join status = %d, want 200", rec.Code)
+	}
+
+	// 3e. Reclaiming an UNCLAIMED seat on a new phone rotates seatToken cleanly (200 OK)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms/"+code+"/join",
+		strings.NewReader(`{"name":"RivalPhone2","deviceId":"dev-guest-2","reclaimColor":"b"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reclaim unclaimed black seat status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var reclaimedB ChessJoinResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &reclaimedB); err != nil {
+		t.Fatal(err)
+	}
+	if reclaimedB.Color != "b" || reclaimedB.SeatToken == "" {
+		t.Fatalf("unexpected reclaimed black seat: %+v", reclaimedB)
+	}
+	guestTok := reclaimedB.SeatToken
+
+	// 4. Guest starts long-poll waiting for seq > current, while White plays e2->e4
 	pollDone := make(chan ChessRoomSnapshot, 1)
 	go func() {
-		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/chess/rooms/%s?since=%d", code, joined.Room.Seq), nil)
-		req.Header.Set("X-Seat-Token", joined.SeatToken)
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/chess/rooms/%s?since=%d", code, reclaimedB.Room.Seq), nil)
+		req.Header.Set("X-Seat-Token", guestTok)
 		r := httptest.NewRecorder()
 		h.ServeHTTP(r, req)
 		var out struct {
@@ -568,7 +654,7 @@ func TestChessMultiplayerRoomsLifecycle(t *testing.T) {
 	// Wrong turn (Black trying to move first) -> 409
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms/"+code+"/move",
-		strings.NewReader(fmt.Sprintf(`{"seatToken":%q,"from":"e7","to":"e5","san":"e5"}`, joined.SeatToken))))
+		strings.NewReader(fmt.Sprintf(`{"seatToken":%q,"from":"e7","to":"e5","san":"e5"}`, guestTok))))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("out-of-turn move status = %d, want 409", rec.Code)
 	}
@@ -594,14 +680,24 @@ func TestChessMultiplayerRoomsLifecycle(t *testing.T) {
 		t.Fatalf("unexpected long-poll snapshot: %+v", polled)
 	}
 
-	// 5. White resigns -> Black gets 1.0 point, then both players accept Rematch -> colors swap!
+	// 5. Multi-day disk persistence check: fresh ChessRoomStore reloads room + move from disk!
+	reloaded, err := NewChessRoomStore(filepath.Join(filepath.Dir(pStore.dir), "chess-rooms.json"))
+	if err != nil {
+		t.Fatalf("reload ChessRoomStore: %v", err)
+	}
+	reloadedSnap, err := reloaded.WaitState(context.Background(), code, 0, created.SeatToken)
+	if err != nil || len(reloadedSnap.Moves) != 1 || reloadedSnap.Moves[0].San != "e4" {
+		t.Fatalf("expected persisted chess room on reload, got snap=%+v err=%v", reloadedSnap, err)
+	}
+
+	// 6. White resigns -> Black gets 1.0 point, then both players accept Rematch -> colors swap!
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms/"+code+"/action",
 		strings.NewReader(fmt.Sprintf(`{"seatToken":%q,"action":"resign"}`, created.SeatToken))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("resign status = %d", rec.Code)
 	}
-	for _, tok := range []string{created.SeatToken, joined.SeatToken} {
+	for _, tok := range []string{created.SeatToken, guestTok} {
 		rec = httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/chess/rooms/"+code+"/action",
 			strings.NewReader(fmt.Sprintf(`{"seatToken":%q,"action":"rematch"}`, tok))))
@@ -617,5 +713,198 @@ func TestChessMultiplayerRoomsLifecycle(t *testing.T) {
 	}
 	if rematchOut.Room.Status != "playing" || len(rematchOut.Room.Moves) != 0 || rematchOut.Room.MyColor != "w" || rematchOut.Room.White.Score != 1 {
 		t.Fatalf("expected swapped rematch with score preserved, got %+v", rematchOut.Room)
+	}
+}
+
+func TestShipBattleMultiplayerRoomsLifecycle(t *testing.T) {
+	h, pStore, _ := setupEmbeddedServer(t)
+
+	// 1. Host creates persistent Ship Battle room
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/ships/rooms",
+		strings.NewReader(`{"name":"AdmiralA","deviceId":"sdev-p1"}`)))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create ship room status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		Room      ShipRoomSnapshot `json:"room"`
+		Role      string           `json:"role"`
+		SeatToken string           `json:"seatToken"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if len(created.Room.Code) != 6 || created.Role != "p1" || created.SeatToken == "" {
+		t.Fatalf("unexpected ship create resp: %+v", created)
+	}
+	code := created.Room.Code
+
+	validFleetJSON := `[
+		{"id":"dreadnought","x":0,"y":0,"dir":"h","len":5},
+		{"id":"cruiser","x":0,"y":2,"dir":"h","len":4},
+		{"id":"destroyer","x":0,"y":4,"dir":"h","len":3},
+		{"id":"corvette","x":0,"y":6,"dir":"h","len":3},
+		{"id":"scout","x":0,"y":8,"dir":"h","len":2}
+	]`
+
+	// 2. Host can deploy fleet immediately while waiting for Guest!
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/ships/rooms/"+code+"/place",
+		strings.NewReader(fmt.Sprintf(`{"seatToken":%q,"fleet":%s}`, created.SeatToken, validFleetJSON))))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("p1 early deploy status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. Guest joins -> status becomes "placing"
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/ships/rooms/"+code+"/join",
+		strings.NewReader(`{"name":"CaptainB","deviceId":"sdev-p2"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("p2 join status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var joined ShipJoinResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &joined); err != nil {
+		t.Fatal(err)
+	}
+	if joined.Role != "p2" || joined.Room.Status != "placing" {
+		t.Fatalf("expected p2 placing, got %+v", joined)
+	}
+	// Strict fog-of-war: P2 must NEVER see P1's already-deployed fleet!
+	if len(joined.Room.EnemySunk) != 0 {
+		t.Fatalf("fog-of-war breach: p2 saw enemy ships before battle: %+v", joined.Room.EnemySunk)
+	}
+
+	// 4. Invalid overlapping fleet rejected (400), valid fleet starts battle ("playing")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/ships/rooms/"+code+"/place",
+		strings.NewReader(fmt.Sprintf(`{"seatToken":%q,"fleet":[{"id":"scout","x":0,"y":0,"dir":"h","len":2}]}`, joined.SeatToken))))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("incomplete fleet status = %d, want 400", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/ships/rooms/"+code+"/place",
+		strings.NewReader(fmt.Sprintf(`{"seatToken":%q,"fleet":%s}`, joined.SeatToken, validFleetJSON))))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("p2 deploy status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var placedResp struct {
+		Room ShipRoomSnapshot `json:"room"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &placedResp); err != nil {
+		t.Fatal(err)
+	}
+	if placedResp.Room.Status != "playing" || placedResp.Room.Turn != "p1" || len(placedResp.Room.EnemySunk) != 0 {
+		t.Fatalf("expected playing with strict fog-of-war, got %+v", placedResp.Room)
+	}
+
+	// 5. Out-of-turn shot (P2) -> 409; P1 hits P2's scout (0,8) -> Hit = Bonus Shot (turn stays p1!)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/ships/rooms/"+code+"/fire",
+		strings.NewReader(fmt.Sprintf(`{"seatToken":%q,"x":0,"y":0}`, joined.SeatToken))))
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("out-of-turn fire status = %d, want 409", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/ships/rooms/"+code+"/fire",
+		strings.NewReader(fmt.Sprintf(`{"seatToken":%q,"x":0,"y":8}`, created.SeatToken))))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("p1 hit status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var hitResp struct {
+		Room ShipRoomSnapshot `json:"room"`
+		Shot ShipShot         `json:"shot"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &hitResp); err != nil {
+		t.Fatal(err)
+	}
+	if !hitResp.Shot.Hit || hitResp.Shot.SunkID != "" || hitResp.Room.Turn != "p1" || len(hitResp.Room.EnemySunk) != 0 {
+		t.Fatalf("expected hit + bonus shot + still hidden unsunk ship, got %+v", hitResp)
+	}
+
+	// Duplicate shot -> 409
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/ships/rooms/"+code+"/fire",
+		strings.NewReader(fmt.Sprintf(`{"seatToken":%q,"x":0,"y":8}`, created.SeatToken))))
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("duplicate shot status = %d, want 409", rec.Code)
+	}
+
+	// 6. P1 sinks P2's scout (1,8) -> EnemySunk now reveals ONLY scout, turn STILL p1!
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/ships/rooms/"+code+"/fire",
+		strings.NewReader(fmt.Sprintf(`{"seatToken":%q,"x":1,"y":8}`, created.SeatToken))))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("p1 sink status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &hitResp); err != nil {
+		t.Fatal(err)
+	}
+	if !hitResp.Shot.Hit || hitResp.Shot.SunkID != "scout" || hitResp.Room.Turn != "p1" || len(hitResp.Room.EnemySunk) != 1 {
+		t.Fatalf("expected scout sunk + bonus shot + 1 revealed ship, got %+v", hitResp)
+	}
+
+	// 7. P1 misses (9,9) -> turn switches to p2!
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/ships/rooms/"+code+"/fire",
+		strings.NewReader(fmt.Sprintf(`{"seatToken":%q,"x":9,"y":9}`, created.SeatToken))))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("p1 miss status = %d", rec.Code)
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &hitResp); err != nil {
+		t.Fatal(err)
+	}
+	if hitResp.Shot.Hit || hitResp.Room.Turn != "p2" {
+		t.Fatalf("expected miss switching turn to p2, got %+v", hitResp)
+	}
+
+	// 8. Lockout-proof seat recovery & disk persistence check
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/ships/rooms/"+code+"/join",
+		strings.NewReader(`{"name":"OtherPhone","deviceId":"sdev-unknown"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("3rd device ship join status = %d, want 200", rec.Code)
+	}
+	var pickResp ShipJoinResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &pickResp); err != nil {
+		t.Fatal(err)
+	}
+	if !pickResp.NeedsSeatPick {
+		t.Fatalf("expected needsSeatPick=true, got %+v", pickResp)
+	}
+
+	reloaded, err := NewShipRoomStore(filepath.Join(filepath.Dir(pStore.dir), "ship-rooms.json"))
+	if err != nil {
+		t.Fatalf("reload ShipRoomStore: %v", err)
+	}
+	reloadedSnap, err := reloaded.WaitState(context.Background(), code, 0, created.SeatToken)
+	if err != nil || reloadedSnap.Turn != "p2" || len(reloadedSnap.MyShots) != 3 || len(reloadedSnap.EnemySunk) != 1 {
+		t.Fatalf("expected persisted ship room on reload, got snap=%+v err=%v", reloadedSnap, err)
+	}
+
+	// 9. P2 resigns -> P1 wins (score=1), then both accept Rematch -> back to placing, firstTurn swaps to p2!
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/ships/rooms/"+code+"/action",
+		strings.NewReader(fmt.Sprintf(`{"seatToken":%q,"action":"resign"}`, joined.SeatToken))))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("ship resign status = %d", rec.Code)
+	}
+	for _, tok := range []string{created.SeatToken, joined.SeatToken} {
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/ships/rooms/"+code+"/action",
+			strings.NewReader(fmt.Sprintf(`{"seatToken":%q,"action":"rematch"}`, tok))))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("ship rematch status = %d", rec.Code)
+		}
+	}
+	var rematchOut struct {
+		Room ShipRoomSnapshot `json:"room"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &rematchOut); err != nil {
+		t.Fatal(err)
+	}
+	if rematchOut.Room.Status != "placing" || rematchOut.Room.Turn != "p2" || rematchOut.Room.P1.Score != 1 || len(rematchOut.Room.MyShots) != 0 {
+		t.Fatalf("expected clean rematch with swapped firstTurn & series score 1-0, got %+v", rematchOut.Room)
 	}
 }

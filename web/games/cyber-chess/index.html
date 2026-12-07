@@ -144,22 +144,27 @@
 
       <!-- LIVE 2P Multiplayer Panel -->
       <div id="panel-live" class="tab-panel hidden">
+        <div id="live-active-wrap" class="active-rooms-wrap hidden">
+          <div class="field-lbl">⚡ MY ACTIVE MULTI-DAY GAMES</div>
+          <div id="live-active-list" class="active-rooms-list"></div>
+        </div>
+
         <div id="live-create-box">
-          <div class="field-lbl">HOST A LIVE ROOM</div>
+          <div class="field-lbl">HOST A PERSISTENT ROOM (LIVES 14 DAYS)</div>
           <div class="pill-grid three">
             <button class="opt-btn live-side-btn active" data-side="w" type="button">WHITE</button>
             <button class="opt-btn live-side-btn" data-side="r" type="button">🎲 RANDOM</button>
             <button class="opt-btn live-side-btn" data-side="b" type="button">BLACK</button>
           </div>
           <div class="pill-grid four compact-top">
-            <button class="opt-btn live-clock-btn" data-clock="unlimited" type="button">∞</button>
+            <button class="opt-btn live-clock-btn active" data-clock="unlimited" type="button">∞ DAYS</button>
             <button class="opt-btn live-clock-btn" data-clock="10+0" type="button">10+0</button>
-            <button class="opt-btn live-clock-btn active" data-clock="5+3" type="button">5+3</button>
+            <button class="opt-btn live-clock-btn" data-clock="5+3" type="button">5+3</button>
             <button class="opt-btn live-clock-btn" data-clock="3+2" type="button">3+2</button>
           </div>
           <button id="btn-create-room" class="primary-btn compact-top" type="button">🔑 CREATE JOIN KEY</button>
 
-          <div class="divider"><span>OR JOIN WITH KEY</span></div>
+          <div class="divider"><span>OR JOIN / RESUME WITH KEY</span></div>
 
           <form id="live-join-form" class="join-form">
             <input
@@ -175,15 +180,24 @@
           </form>
         </div>
 
+        <div id="live-seat-pick-box" class="waiting-box hidden">
+          <div class="field-lbl">RECONNECT TO ROOM <span id="seat-pick-code">------</span></div>
+          <p class="wait-status">This match already has 2 players. Pick your seat to resume on this device, or watch live:</p>
+          <button id="btn-reclaim-white" class="secondary-btn full-w" type="button">♟ CONTINUE AS WHITE</button>
+          <button id="btn-reclaim-black" class="secondary-btn full-w" type="button">♟ CONTINUE AS BLACK</button>
+          <button id="btn-watch-spectator" class="ghost-btn" type="button">👁 WATCH AS SPECTATOR</button>
+          <button id="btn-cancel-seat-pick" class="ghost-btn" type="button">Back</button>
+        </div>
+
         <div id="live-waiting-box" class="waiting-box hidden">
-          <div class="field-lbl">SHARE THIS JOIN KEY</div>
+          <div class="field-lbl">SHARE THIS PERSISTENT JOIN KEY</div>
           <div id="live-key-display" class="key-display">------</div>
           <div class="share-row">
             <button id="btn-copy-key" class="secondary-btn" type="button">COPY KEY</button>
             <button id="btn-copy-link" class="secondary-btn" type="button">COPY INVITE LINK</button>
           </div>
-          <p id="live-wait-status" class="wait-status">Waiting for opponent to join…</p>
-          <button id="btn-cancel-room" class="ghost-btn" type="button">Cancel Room</button>
+          <p id="live-wait-status" class="wait-status">You can close your screen anytime — room stays alive 14 days.</p>
+          <button id="btn-cancel-room" class="ghost-btn" type="button">Leave Waiting View</button>
         </div>
 
         <div id="live-feedback" class="feedback-pill hidden" role="status"></div>

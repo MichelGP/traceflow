@@ -644,3 +644,79 @@ input {
 }
 
 .end-actions { display: flex; flex-direction: column; gap: 7px; }
+
+/* Multi-Day Saved Active Games Resume List & Seat Picker */
+.active-rooms-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px;
+  border-radius: 12px;
+  background: rgba(5, 8, 17, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+}
+.active-rooms-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 132px;
+  overflow-y: auto;
+}
+.active-room-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+.active-room-row.my-turn {
+  border-color: rgba(52, 211, 153, 0.65);
+  background: rgba(16, 185, 129, 0.14);
+}
+.active-room-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.active-room-code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 900;
+  color: #f8fafc;
+}
+.active-room-sub {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.active-room-row.my-turn .active-room-sub { color: #6ee7b7; font-weight: 800; }
+.active-room-btns { display: flex; gap: 4px; flex-shrink: 0; }
+.mini-resume-btn {
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.2);
+  color: #e0f2fe;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.mini-del-btn {
+  padding: 5px 7px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10px;
+  cursor: pointer;
+}
+.full-w { width: 100%; }

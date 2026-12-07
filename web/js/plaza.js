@@ -1354,6 +1354,104 @@ function drawPinballPreview(ctx, t) {
   ctx.fill();
 }
 
+function drawShipBattlePreview(ctx, t) {
+  ctx.clearRect(0, 0, 240, 240);
+
+  // 6x6 space radar grid frame
+  const bx = 46;
+  const by = 28;
+  const size = 148;
+  const cell = size / 6;
+
+  ctx.fillStyle = 'rgba(5, 11, 24, 0.88)';
+  ctx.fillRect(bx, by, size, size);
+
+  // Subtle rotating radar sweep wedge
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(bx, by, size, size);
+  ctx.clip();
+  const cx = bx + size * 0.5;
+  const cy = by + size * 0.5;
+  const ang = (t * 1.15) % (Math.PI * 2);
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.arc(cx, cy, size * 0.72, ang - 0.45, ang);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.48)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(cx + Math.cos(ang) * size * 0.72, cy + Math.sin(ang) * size * 0.72);
+  ctx.stroke();
+
+  // Grid lines
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.18)';
+  ctx.lineWidth = 1;
+  for (let i = 1; i < 6; i++) {
+    ctx.beginPath();
+    ctx.moveTo(bx + i * cell, by);
+    ctx.lineTo(bx + i * cell, by + size);
+    ctx.moveTo(bx, by + i * cell);
+    ctx.lineTo(bx + size, by + i * cell);
+    ctx.stroke();
+  }
+
+  // Glowing neon starship dreadnought hull across row 4
+  const sx = bx + 0.55 * cell;
+  const sy = by + 4.5 * cell;
+  const sw = 3.9 * cell;
+  ctx.fillStyle = 'rgba(14, 116, 144, 0.52)';
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(sx, sy - 7);
+  ctx.lineTo(sx + sw * 0.65, sy - 9);
+  ctx.lineTo(sx + sw, sy);
+  ctx.lineTo(sx + sw * 0.65, sy + 9);
+  ctx.lineTo(sx, sy + 7);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Pulsing targeting reticle + plasma hit ring on upper sector
+  const hx = bx + 3.5 * cell;
+  const hy = by + 2.5 * cell;
+  const pulse = (t * 1.4) % 1;
+  ctx.strokeStyle = `rgba(244, 63, 94, ${Math.max(0.1, 1 - pulse)})`;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(hx, hy, 6 + pulse * 18, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#fb7185';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(hx - 6, hy - 6); ctx.lineTo(hx + 6, hy + 6);
+  ctx.moveTo(hx + 6, hy - 6); ctx.lineTo(hx - 6, hy + 6);
+  ctx.stroke();
+  ctx.fillStyle = '#fef08a';
+  ctx.beginPath();
+  ctx.arc(hx, hy, 2.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Miss sonar ping dot
+  const mx = bx + 1.5 * cell;
+  const my = by + 1.5 * cell;
+  ctx.strokeStyle = 'rgba(125, 211, 252, 0.6)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(mx, my, 5.5, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.58)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(bx, by, size, size);
+}
+
 function tick(now) {
   const t = now * 0.001;
   drawBg(t);
@@ -1370,6 +1468,7 @@ function tick(now) {
     else if (p.type === 'tilt') drawTiltPreview(p.ctx, t);
     else if (p.type === 'chess') drawChessPreview(p.ctx, t);
     else if (p.type === 'pinball') drawPinballPreview(p.ctx, t);
+    else if (p.type === 'shipbattle') drawShipBattlePreview(p.ctx, t);
   }
   requestAnimationFrame(tick);
 }

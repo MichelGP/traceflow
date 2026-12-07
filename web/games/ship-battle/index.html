@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#050811" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Traceflow" />
+  <title>Ship Battle — Space Battleship (Zeeslag) vs AI & Multi-Day 2P | Traceflow Arcade</title>
+  <meta name="description" content="Command a 5-starship neon fleet in Ship Battle (Space Zeeslag): play against smart tactical AI or battle friends over days with a persistent 6-character Join Key and strict fog-of-war." />
+  <link rel="canonical" href="https://traceflow.nl/games/ship-battle/" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/site.webmanifest" />
+  <meta property="og:site_name" content="Traceflow Arcade" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Ship Battle — Space Battleship (Zeeslag) vs AI & Multi-Day 2P | Traceflow Arcade" />
+  <meta property="og:description" content="Command a 5-starship neon fleet in Ship Battle (Space Zeeslag): play against smart tactical AI or battle friends over days with a persistent 6-character Join Key and strict fog-of-war." />
+  <meta property="og:url" content="https://traceflow.nl/games/ship-battle/" />
+  <meta property="og:image" content="https://traceflow.nl/og-card.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Ship Battle — Space Battleship (Zeeslag) vs AI & Multi-Day 2P | Traceflow Arcade" />
+  <meta name="twitter:description" content="Command a 5-starship neon fleet in Ship Battle (Space Zeeslag): play against smart tactical AI or battle friends over days with a persistent 6-character Join Key and strict fog-of-war." />
+  <meta name="twitter:image" content="https://traceflow.nl/og-card.png" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Ship Battle","url":"https://traceflow.nl/games/ship-battle/","description":"Command a 5-starship neon fleet in Ship Battle (Space Zeeslag): play against smart tactical AI or battle friends over days with a persistent 6-character Join Key and strict fog-of-war.","image":"https://traceflow.nl/og-card.png","genre":"Strategy","playMode":["SinglePlayer","MultiPlayer"],"applicationCategory":"Game","operatingSystem":"Any (iOS Safari, Android Chrome, Desktop Web Browser)","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@type":"Organization","name":"Traceflow Arcade","url":"https://traceflow.nl/"}}</script>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="battle-shell">
+    <header class="top-bar">
+      <a class="back-btn" href="/" aria-label="Back to Traceflow Arcade">←</a>
+      <div class="title-wrap">
+        <h1>SHIP BATTLE</h1>
+        <span id="mode-pill" class="mode-pill">SPACE ZEESLAG · VS AI</span>
+      </div>
+      <div class="top-actions">
+        <button id="btn-menu" class="hud-btn" type="button" title="Lobby / Mode">MENU</button>
+        <button id="btn-mute" class="hud-btn icon" type="button" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
+      </div>
+    </header>
+
+    <!-- Opponent Fleet Strip -->
+    <div id="opp-strip" class="fleet-strip">
+      <div class="strip-left">
+        <span class="side-dot enemy"></span>
+        <div class="strip-meta">
+          <div class="strip-name-row">
+            <span id="opp-name" class="strip-name">ADMIRAL AI</span>
+            <span id="opp-series" class="series-pill hidden">0</span>
+          </div>
+          <div id="opp-pips" class="ship-pips" aria-label="Enemy fleet status"></div>
+        </div>
+      </div>
+      <div id="opp-count" class="fleet-badge">5/5</div>
+    </div>
+
+    <!-- Turn & Event Status Banner -->
+    <div id="status-banner" class="status-banner" role="status">
+      <span id="status-text">Arrange your 5 starships, then tap DEPLOY FLEET</span>
+      <button id="btn-banner-key" class="banner-key-btn hidden" type="button">🔑 KEY</button>
+    </div>
+
+    <!-- Combat Radar View Switcher (Enemy Radar vs My Fleet) -->
+    <div id="view-tabs" class="view-tabs hidden" role="tablist">
+      <button id="btn-view-enemy" class="view-tab active" type="button" role="tab" aria-selected="true">🎯 ENEMY RADAR</button>
+      <button id="btn-view-self" class="view-tab" type="button" role="tab" aria-selected="false">🛡 MY FLEET</button>
+    </div>
+
+    <!-- Primary 10x10 Space Radar Stage -->
+    <main class="radar-stage">
+      <div id="radar-frame" class="radar-frame">
+        <canvas id="radar-canvas"></canvas>
+        <div id="radar-toast" class="radar-toast hidden" role="status"></div>
+      </div>
+    </main>
+
+    <!-- Deployment Ship Selector Bar (shown during fleet placement) -->
+    <div id="deploy-ships" class="deploy-ships hidden" aria-label="Select starship to position"></div>
+
+    <!-- Player Fleet Strip -->
+    <div id="self-strip" class="fleet-strip active-turn">
+      <div class="strip-left">
+        <span class="side-dot friendly"></span>
+        <div class="strip-meta">
+          <div class="strip-name-row">
+            <span id="self-name" class="strip-name">YOU</span>
+            <span id="self-series" class="series-pill hidden">0</span>
+          </div>
+          <div id="self-pips" class="ship-pips" aria-label="Your fleet status"></div>
+        </div>
+      </div>
+      <div id="self-stats" class="fleet-badge">5/5</div>
+    </div>
+
+    <!-- Bottom Controls: Deployment Dock -->
+    <footer id="deploy-dock" class="control-dock">
+      <button id="btn-shuffle" class="ctrl-btn" type="button">🎲 Shuffle</button>
+      <button id="btn-rotate" class="ctrl-btn" type="button">↻ Rotate</button>
+      <button id="btn-deploy" class="ctrl-btn primary" type="button">🚀 Deploy Fleet</button>
+    </footer>
+
+    <!-- Bottom Controls: Combat Dock -->
+    <footer id="combat-dock" class="control-dock hidden">
+      <button id="btn-room-key" class="ctrl-btn key-btn hidden" type="button">🔑 Key</button>
+      <button id="btn-toggle-radar" class="ctrl-btn" type="button">🛡 My Fleet</button>
+      <button id="btn-surrender" class="ctrl-btn danger" type="button">🏳 Surrender</button>
+    </footer>
+  </div>
+
+  <!-- Lobby & Mode Setup Modal -->
+  <div id="lobby-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="lobby-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 id="lobby-title">🚀 SHIP BATTLE</h2>
+          <p class="modal-sub">SPACE ZEESLAG · HIT = BONUS SHOT · 14-DAY 2P</p>
+        </div>
+        <button id="btn-close-lobby" class="hud-btn icon hidden" type="button" aria-label="Close">✕</button>
+      </div>
+
+      <div class="mode-tabs" role="tablist">
+        <button id="tab-ai" class="tab-btn active" type="button" role="tab" aria-selected="true">🤖 VS AI</button>
+        <button id="tab-live" class="tab-btn" type="button" role="tab" aria-selected="false">🌐 LIVE 2P</button>
+      </div>
+
+      <!-- VS AI Panel -->
+      <div id="panel-ai" class="tab-panel">
+        <div class="field-lbl">TACTICAL AI DIFFICULTY</div>
+        <div class="pill-grid two">
+          <button class="opt-btn tier-btn" data-tier="cadet" type="button">
+            <strong>CADET</strong>
+            <span>Casual patrol</span>
+          </button>
+          <button class="opt-btn tier-btn active" data-tier="admiral" type="button">
+            <strong>ADMIRAL</strong>
+            <span>Parity hunt AI · 1.5× score</span>
+          </button>
+        </div>
+
+        <div class="rules-note">
+          <span>5 Starships (5 · 4 · 3 · 3 · 2)</span>
+          <span>Hit = Bonus Shot · 10×10 Sector</span>
+        </div>
+
+        <button id="btn-start-ai" class="primary-btn" type="button">⚡ DEPLOY VS AI</button>
+      </div>
+
+      <!-- LIVE 2P Multiplayer Panel -->
+      <div id="panel-live" class="tab-panel hidden">
+        <div id="live-active-wrap" class="active-rooms-wrap hidden">
+          <div class="field-lbl">⚡ MY ACTIVE MULTI-DAY BATTLES</div>
+          <div id="live-active-list" class="active-rooms-list"></div>
+        </div>
+
+        <div id="live-create-box">
+          <div class="field-lbl">HOST A PERSISTENT SECTOR (LIVES 14 DAYS)</div>
+          <button id="btn-create-room" class="primary-btn" type="button">🔑 CREATE JOIN KEY</button>
+
+          <div class="divider"><span>OR JOIN / RESUME WITH KEY</span></div>
+
+          <form id="live-join-form" class="join-form">
+            <input
+              id="live-join-input"
+              type="text"
+              maxlength="6"
+              placeholder="6-CHAR KEY (E.G. V8N4KP)"
+              autocomplete="off"
+              spellcheck="false"
+              aria-label="Enter 6-character join key"
+            />
+            <button id="btn-join-room" class="secondary-btn" type="submit">JOIN</button>
+          </form>
+        </div>
+
+        <div id="live-seat-pick-box" class="waiting-box hidden">
+          <div class="field-lbl">RECONNECT TO SECTOR <span id="seat-pick-code">------</span></div>
+          <p class="wait-status">This battle already has 2 commanders. Pick your seat to resume on this device, or watch live:</p>
+          <button id="btn-reclaim-p1" class="secondary-btn full-w" type="button">🚀 CONTINUE AS COMMANDER 1</button>
+          <button id="btn-reclaim-p2" class="secondary-btn full-w" type="button">🚀 CONTINUE AS COMMANDER 2</button>
+          <button id="btn-watch-spectator" class="ghost-btn" type="button">👁 WATCH AS SPECTATOR</button>
+          <button id="btn-cancel-seat-pick" class="ghost-btn" type="button">Back</button>
+        </div>
+
+        <div id="live-key-box" class="waiting-box hidden">
+          <div class="field-lbl">SHARE THIS PERSISTENT JOIN KEY</div>
+          <div id="live-key-display" class="key-display">------</div>
+          <div class="share-row">
+            <button id="btn-copy-key" class="secondary-btn" type="button">COPY KEY</button>
+            <button id="btn-copy-link" class="secondary-btn" type="button">COPY INVITE LINK</button>
+          </div>
+          <p id="live-wait-status" class="wait-status">You can deploy now and close your screen — room stays alive 14 days.</p>
+          <button id="btn-go-deploy" class="primary-btn" type="button">🚀 DEPLOY MY FLEET NOW</button>
+        </div>
+
+        <div id="live-feedback" class="feedback-pill hidden" role="status"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- End of Battle & Leaderboard Modal -->
+  <div id="end-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="end-title">
+    <div class="modal-card">
+      <div class="end-head">
+        <h2 id="end-title">SECTOR CLEARED</h2>
+        <p id="end-sub" class="modal-sub">ENEMY FLEET ANNIHILATED</p>
+        <p id="end-stats" class="end-stats"></p>
+      </div>
+
+      <!-- Ranked VS AI Scoreboard Section -->
+      <div id="score-section" class="score-section hidden">
+        <div class="score-banner">
+          <span>TACTICAL SCORE</span>
+          <strong id="end-score-val">0</strong>
+        </div>
+        <form id="score-form" class="score-form">
+          <input id="score-name" type="text" maxlength="14" placeholder="Your arcade tag…" aria-label="Player tag" />
+          <button id="btn-save-score" class="secondary-btn" type="submit">SAVE</button>
+        </form>
+        <div class="lb-box">
+          <div class="lb-title">🏆 SHIP BATTLE TOP 10 (VS AI)</div>
+          <ul id="lb-list" class="lb-list"></ul>
+        </div>
+      </div>
+
+      <!-- Live 2P Rematch Section -->
+      <div id="live-end-section" class="live-end-section hidden">
+        <div id="live-series-summary" class="series-summary"></div>
+        <button id="btn-rematch" class="primary-btn" type="button">⚔ REQUEST REMATCH</button>
+        <p id="rematch-status" class="wait-status hidden"></p>
+      </div>
+
+      <div class="end-actions">
+        <button id="btn-play-again" class="primary-btn" type="button">⚡ NEW BATTLE</button>
+        <button id="btn-open-lobby" class="ghost-btn" type="button">LOBBY / MODE</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/game.js"></script>
+</body>
+</html>

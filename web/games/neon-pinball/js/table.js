@@ -1,21 +1,24 @@
-// Neon Pinball — "Cyber Grid" 420x760 Portrait Arcade Pinball Table Geometry.
-// Carefully tuned clearances (ball diameter = 22px) so balls flow crisply without jamming.
+// Neon Pinball v2 — "Cyber Grid" Fan-Layout Arcade Pinball Table (420x760).
+// Mathematically verified clearances for BALL_R = 9.5 (19px diameter):
+// - Wide 34px inlanes aligned collinearly to the resting 72px flippers (smooth catches & aiming)
+// - 5 aimable fan shots: Left Orbit Spinner, Left Return Ramp, Center Cyber Core + Shields,
+//   Right Return Ramp, and Upper-Right Tri-Core Jet Bumper Nest.
 
 export const TABLE_W = 420;
 export const TABLE_H = 760;
-export const BALL_R = 11;
+export const BALL_R = 9.5;
 
 export const PLUNGER = {
-  laneLeft: 374,
+  laneLeft: 376,
   laneRight: 406,
-  x: 390,
-  restY: 682,
-  maxPull: 62,
-  spawnX: 390,
-  spawnY: 668,
+  x: 391,
+  restY: 686,
+  maxPull: 58,
+  spawnX: 391,
+  spawnY: 674,
 };
 
-function buildArchSegments(cx, cy, rx, ry, startAngle, endAngle, steps, restitution = 0.55) {
+function buildArchSegments(cx, cy, rx, ry, startAngle, endAngle, steps, restitution = 0.52) {
   const segs = [];
   for (let i = 0; i < steps; i++) {
     const a0 = startAngle + ((endAngle - startAngle) * i) / steps;
@@ -34,124 +37,184 @@ function buildArchSegments(cx, cy, rx, ry, startAngle, endAngle, steps, restitut
 
 export function createCyberGridTable() {
   const walls = [
-    // Smooth top dome arch from left wall (18, 165) over top (212, 18) to shooter wall (406, 165)
-    ...buildArchSegments(212, 165, 194, 147, Math.PI, Math.PI * 2, 26, 0.55),
+    // Smooth top dome arch from left wall (16, 158) over apex (211, 16) to shooter wall (406, 158)
+    ...buildArchSegments(211, 158, 195, 142, Math.PI, Math.PI * 2, 28, 0.5),
 
-    // Outer left boundary & drain funnel
-    { x1: 18, y1: 165, x2: 18, y2: 622, restitution: 0.55, kind: 'wall' },
-    { x1: 18, y1: 622, x2: 118, y2: 726, restitution: 0.45, kind: 'wall' },
-    { x1: 118, y1: 726, x2: 118, y2: 760, restitution: 0.4, kind: 'wall' },
+    // Outer left cabinet wall & lower drain apron
+    { x1: 16, y1: 158, x2: 16, y2: 632, restitution: 0.52, kind: 'wall' },
+    { x1: 16, y1: 632, x2: 118, y2: 726, restitution: 0.42, kind: 'wall' },
+    { x1: 118, y1: 726, x2: 118, y2: 760, restitution: 0.35, kind: 'wall' },
 
-    // Outer right boundary (shooter lane outer wall)
-    { x1: 406, y1: 165, x2: 406, y2: 748, restitution: 0.5, kind: 'wall' },
-    { x1: 374, y1: 748, x2: 406, y2: 748, restitution: 0.25, kind: 'wall' },
+    // Outer right shooter wall & floor
+    { x1: 406, y1: 158, x2: 406, y2: 748, restitution: 0.48, kind: 'wall' },
+    { x1: 376, y1: 748, x2: 406, y2: 748, restitution: 0.2, kind: 'wall' },
 
-    // Shooter lane inner divider + right drain funnel
-    { x1: 374, y1: 196, x2: 374, y2: 748, restitution: 0.55, kind: 'wall' },
-    { x1: 374, y1: 622, x2: 274, y2: 726, restitution: 0.45, kind: 'wall' },
-    { x1: 274, y1: 726, x2: 274, y2: 760, restitution: 0.4, kind: 'wall' },
+    // Shooter lane inner divider + right drain apron
+    { x1: 376, y1: 178, x2: 376, y2: 748, restitution: 0.52, kind: 'wall' },
+    { x1: 376, y1: 632, x2: 274, y2: 726, restitution: 0.42, kind: 'wall' },
+    { x1: 274, y1: 726, x2: 274, y2: 760, restitution: 0.35, kind: 'wall' },
 
-    // Left orbit inner guide rail (creates crisp left orbit chute with spinner)
-    { x1: 62, y1: 174, x2: 62, y2: 332, restitution: 0.6, kind: 'rail' },
-    { x1: 62, y1: 174, x2: 88, y2: 118, restitution: 0.6, kind: 'rail' },
+    // Far-Left Orbit inner rail (40px wide chute: x=16..56, leads cleanly over top arch!)
+    { x1: 56, y1: 172, x2: 56, y2: 330, restitution: 0.55, kind: 'rail' },
+    { x1: 56, y1: 172, x2: 86, y2: 118, restitution: 0.55, kind: 'rail' },
 
-    // Top rollover lane dividers (3 lanes: C, Y, B)
-    { x1: 108, y1: 96, x2: 108, y2: 146, restitution: 0.65, kind: 'rail' },
-    { x1: 166, y1: 90, x2: 166, y2: 146, restitution: 0.65, kind: 'rail' },
-    { x1: 226, y1: 90, x2: 226, y2: 146, restitution: 0.65, kind: 'rail' },
-    { x1: 284, y1: 96, x2: 284, y2: 146, restitution: 0.65, kind: 'rail' },
+    // Top C - Y - B Rollover lane guides (3 generous 52px lanes centered at 128, 180, 232)
+    { x1: 102, y1: 86, x2: 102, y2: 136, restitution: 0.6, kind: 'rail' },
+    { x1: 154, y1: 80, x2: 154, y2: 136, restitution: 0.6, kind: 'rail' },
+    { x1: 206, y1: 80, x2: 206, y2: 136, restitution: 0.6, kind: 'rail' },
+    { x1: 258, y1: 86, x2: 258, y2: 136, restitution: 0.6, kind: 'rail' },
 
-    // Right orbit inner guide rail (clean 40px orbit lane matching left orbit)
-    { x1: 332, y1: 184, x2: 332, y2: 318, restitution: 0.6, kind: 'rail' },
-    { x1: 332, y1: 184, x2: 306, y2: 126, restitution: 0.6, kind: 'rail' },
+    // Left Ramp side funnel walls (clean 44px entrance mouth at x=68..112, y=312)
+    { x1: 66, y1: 300, x2: 66, y2: 365, restitution: 0.55, kind: 'rail' },
+    { x1: 120, y1: 272, x2: 120, y2: 348, restitution: 0.55, kind: 'rail' },
 
-    // Sealed beveled side housings behind left & right drop-target banks (zero behind-target pinching)
-    { x1: 18, y1: 364, x2: 34, y2: 382, restitution: 0.55, kind: 'rail' },
-    { x1: 34, y1: 382, x2: 62, y2: 476, restitution: 0.5, kind: 'target-back' },
-    { x1: 62, y1: 476, x2: 18, y2: 504, restitution: 0.55, kind: 'rail' },
-    { x1: 374, y1: 364, x2: 358, y2: 382, restitution: 0.55, kind: 'rail' },
-    { x1: 358, y1: 382, x2: 330, y2: 476, restitution: 0.5, kind: 'target-back' },
-    { x1: 330, y1: 476, x2: 374, y2: 504, restitution: 0.55, kind: 'rail' },
+    // Center Cyber Core armored horseshoe walls behind Core (guides shots cleanly into Core hole)
+    { x1: 156, y1: 214, x2: 156, y2: 266, restitution: 0.52, kind: 'rail' },
+    { x1: 156, y1: 214, x2: 236, y2: 214, restitution: 0.52, kind: 'rail' },
+    { x1: 236, y1: 214, x2: 236, y2: 266, restitution: 0.52, kind: 'rail' },
 
-    // Left inlane / outlane guide feeding directly onto Left Flipper pivot (116, 654)
-    { x1: 54, y1: 518, x2: 54, y2: 604, restitution: 0.55, kind: 'rail' },
-    { x1: 54, y1: 604, x2: 114, y2: 648, restitution: 0.42, kind: 'rail' },
+    // Right Ramp side funnel walls (clean 46px entrance mouth at x=254..300, y=322)
+    { x1: 252, y1: 288, x2: 252, y2: 356, restitution: 0.55, kind: 'rail' },
+    { x1: 306, y1: 304, x2: 306, y2: 370, restitution: 0.55, kind: 'rail' },
 
-    // Right inlane / outlane guide feeding directly onto Right Flipper pivot (276, 654)
-    { x1: 338, y1: 518, x2: 338, y2: 604, restitution: 0.55, kind: 'rail' },
-    { x1: 338, y1: 604, x2: 278, y2: 648, restitution: 0.42, kind: 'rail' },
+    // Subtle curved mid-side deflectors so balls never slide straight into outlanes
+    { x1: 16, y1: 422, x2: 40, y2: 454, restitution: 0.52, kind: 'rail' },
+    { x1: 40, y1: 454, x2: 16, y2: 486, restitution: 0.52, kind: 'rail' },
+    { x1: 376, y1: 422, x2: 352, y2: 454, restitution: 0.52, kind: 'rail' },
+    { x1: 352, y1: 454, x2: 376, y2: 486, restitution: 0.52, kind: 'rail' },
 
-    // Left slingshot passive back walls
-    { x1: 76, y1: 520, x2: 76, y2: 594, restitution: 0.55, kind: 'sling-back' },
-    { x1: 76, y1: 594, x2: 126, y2: 614, restitution: 0.55, kind: 'sling-back' },
+    // WIDE 34px Left Inlane (x=48..82) & 32px Left Outlane (x=16..48)
+    // Collinear feeder (48,626)->(114,658) matches resting Left Flipper angle (25.2 deg) seamlessly!
+    { x1: 48, y1: 536, x2: 48, y2: 626, restitution: 0.45, kind: 'rail' },
+    { x1: 48, y1: 626, x2: 114, y2: 658, restitution: 0.28, kind: 'rail' },
 
-    // Right slingshot passive back walls
-    { x1: 316, y1: 520, x2: 316, y2: 594, restitution: 0.55, kind: 'sling-back' },
-    { x1: 316, y1: 594, x2: 266, y2: 614, restitution: 0.55, kind: 'sling-back' },
+    // WIDE 34px Right Inlane (x=310..344) & 32px Right Outlane (x=344..376)
+    // Collinear feeder (344,626)->(278,658) matches resting Right Flipper angle seamlessly!
+    { x1: 344, y1: 536, x2: 344, y2: 626, restitution: 0.45, kind: 'rail' },
+    { x1: 344, y1: 626, x2: 278, y2: 658, restitution: 0.28, kind: 'rail' },
+
+    // Left Slingshot passive sides (wide 34px clearance from inlane divider x=48!)
+    { x1: 82, y1: 538, x2: 82, y2: 604, restitution: 0.5, kind: 'sling-back' },
+    { x1: 82, y1: 604, x2: 128, y2: 624, restitution: 0.5, kind: 'sling-back' },
+
+    // Right Slingshot passive sides (wide 34px clearance from inlane divider x=344!)
+    { x1: 310, y1: 538, x2: 310, y2: 604, restitution: 0.5, kind: 'sling-back' },
+    { x1: 310, y1: 604, x2: 264, y2: 624, restitution: 0.5, kind: 'sling-back' },
   ];
 
-  // One-way gate at top of shooter lane: blocks balls traveling RIGHT into the shooter lane
+  // One-way gate sealing shooter lane top arch once ball exits into playfield
   const oneWayGate = {
-    x1: 374,
-    y1: 196,
-    x2: 396,
-    y2: 112,
-    blockNx: -0.96, // blocks when ball approaches from left side moving right
-    blockNy: -0.26,
+    x1: 376,
+    y1: 178,
+    x2: 398,
+    y2: 108,
+    blockNx: -0.95,
+    blockNy: -0.3,
   };
 
-  // Active slingshot kicker hypotenuses
+  // Active Slingshot kicker hypotenuses
   const slingshots = [
-    { id: 'sling-l', x1: 76, y1: 520, x2: 126, y2: 614, kickSpeed: 540, flash: 0, color: '#f472b6' },
-    { id: 'sling-r', x1: 316, y1: 520, x2: 266, y2: 614, kickSpeed: 540, flash: 0, color: '#38bdf8' },
+    { id: 'sling-l', x1: 82, y1: 538, x2: 128, y2: 624, kickSpeed: 470, flash: 0, color: '#f472b6' },
+    { id: 'sling-r', x1: 310, y1: 538, x2: 264, y2: 624, kickSpeed: 470, flash: 0, color: '#38bdf8' },
   ];
 
-  // Tri-Core Reactive Pop Bumpers (asymmetrically staggered so rebounds never lock into symmetric horizontal loops)
+  // Upper-Right Tri-Core Jet Bumper Nest (tucked naturally off-center so center lanes stay wide open!)
   const bumpers = [
-    { id: 'b1', x: 134, y: 212, r: 24, kickSpeed: 545, points: 250, color: '#22d3ee', hitTimer: 0 },
-    { id: 'b2', x: 256, y: 236, r: 24, kickSpeed: 560, points: 250, color: '#e879f9', hitTimer: 0 },
-    { id: 'b3', x: 190, y: 310, r: 26, kickSpeed: 585, points: 400, color: '#facc15', hitTimer: 0 },
+    { id: 'b1', x: 288, y: 172, r: 21, kickSpeed: 485, points: 300, color: '#22d3ee', hitTimer: 0 },
+    { id: 'b2', x: 344, y: 204, r: 21, kickSpeed: 500, points: 300, color: '#e879f9', hitTimer: 0 },
+    { id: 'b3', x: 298, y: 244, r: 22, kickSpeed: 520, points: 450, color: '#facc15', hitTimer: 0 },
   ];
 
-  // Top rollover lanes C - Y - B
+  // Top Rollover Lanes (C - Y - B) + Plunger Skill Shot target
   const rollovers = [
-    { id: 'c', label: 'C', x: 137, y: 118, r: 15, lit: false, cooldown: 0 },
-    { id: 'y', label: 'Y', x: 196, y: 115, r: 15, lit: false, cooldown: 0 },
-    { id: 'b', label: 'B', x: 255, y: 118, r: 15, lit: false, cooldown: 0 },
+    { id: 'c', label: 'C', x: 128, y: 112, r: 14, lit: false, cooldown: 0 },
+    { id: 'y', label: 'Y', x: 180, y: 108, r: 14, lit: false, cooldown: 0 },
+    { id: 'b', label: 'B', x: 232, y: 112, r: 14, lit: false, cooldown: 0 },
   ];
 
-  // Left & Right 3-Target Drop Banks
+  // 3 Center Core Shield Drop Targets guarding the Cyber Core + 2 Side Standup Targets (Kickback)
   const dropTargets = [
-    // Left bank -> lights Left Outlane Laser Kickback
-    { id: 'l1', bank: 'left',  x1: 34, y1: 382, x2: 42, y2: 408, down: false, flash: 0, color: '#34d399' },
-    { id: 'l2', bank: 'left',  x1: 44, y1: 416, x2: 52, y2: 442, down: false, flash: 0, color: '#34d399' },
-    { id: 'l3', bank: 'left',  x1: 54, y1: 450, x2: 62, y2: 476, down: false, flash: 0, color: '#34d399' },
-    // Right bank -> unlocks Center Cyber Vault for 3-Ball Multiball
-    { id: 'r1', bank: 'right', x1: 358, y1: 382, x2: 350, y2: 408, down: false, flash: 0, color: '#fb923c' },
-    { id: 'r2', bank: 'right', x1: 348, y1: 416, x2: 340, y2: 442, down: false, flash: 0, color: '#fb923c' },
-    { id: 'r3', bank: 'right', x1: 338, y1: 450, x2: 330, y2: 476, down: false, flash: 0, color: '#fb923c' },
+    // Center Core Shield Bank (knock all 3 down to expose the Cyber Core!)
+    { id: 'c1', bank: 'core', x1: 158, y1: 298, x2: 180, y2: 298, down: false, flash: 0, color: '#fb923c' },
+    { id: 'c2', bank: 'core', x1: 185, y1: 298, x2: 207, y2: 298, down: false, flash: 0, color: '#fb923c' },
+    { id: 'c3', bank: 'core', x1: 212, y1: 298, x2: 234, y2: 298, down: false, flash: 0, color: '#fb923c' },
+    // Left flank Kickback targets (hit both to re-arm Left Outlane Laser Kickback!)
+    { id: 'k1', bank: 'kick', x1: 22, y1: 374, x2: 34, y2: 404, down: false, flash: 0, color: '#34d399' },
+    { id: 'k2', bank: 'kick', x1: 358, y1: 374, x2: 346, y2: 404, down: false, flash: 0, color: '#34d399' },
   ];
 
-  // Left Orbit Spinner Sensor
+  // Sweeping Overhead Wireform Return Ramps (Left Ramp -> feeds Left Inlane, Right Ramp -> feeds Right Inlane!)
+  const ramps = [
+    {
+      id: 'ramp-left',
+      label: 'LEFT RAMP',
+      color: '#22d3ee',
+      entryX: 93,
+      entryY: 312,
+      entryR: 22,
+      minVy: -210,
+      cooldown: 0,
+      flash: 0,
+      // Smooth overhead wireform spline looping around top-left and feeding Left Inlane (65, 535)!
+      path: [
+        { x: 93, y: 312 },
+        { x: 92, y: 220 },
+        { x: 82, y: 150 },
+        { x: 42, y: 148 },
+        { x: 34, y: 230 },
+        { x: 38, y: 365 },
+        { x: 64, y: 468 },
+        { x: 65, y: 540 },
+      ],
+      exitVx: 6,
+      exitVy: 220,
+    },
+    {
+      id: 'ramp-right',
+      label: 'RIGHT RAMP',
+      color: '#e879f9',
+      entryX: 279,
+      entryY: 322,
+      entryR: 22,
+      minVy: -210,
+      cooldown: 0,
+      flash: 0,
+      // Smooth overhead wireform spline looping around outer-right and feeding Right Inlane (327, 535)!
+      path: [
+        { x: 279, y: 322 },
+        { x: 280, y: 264 },
+        { x: 348, y: 278 },
+        { x: 358, y: 360 },
+        { x: 332, y: 468 },
+        { x: 327, y: 540 },
+      ],
+      exitVx: -6,
+      exitVy: 220,
+    },
+  ];
+
+  // Left Orbit Spinner Sensor (x=16..56)
   const spinner = {
-    x1: 20,
-    y1: 252,
-    x2: 60,
-    y2: 252,
-    cx: 40,
-    cy: 252,
+    x1: 18,
+    y1: 246,
+    x2: 54,
+    y2: 246,
+    cx: 36,
+    cy: 246,
     angle: 0,
     spinSpeed: 0,
     lastTickHalfTurn: 0,
     cooldown: 0,
   };
 
-  // Center Cyber Vault Sensor (triggers 3-Ball Multiball when open!)
-  const vault = {
+  // Center Cyber Core Vault (guarded by the 3 orange shield targets; 2 core hits = 3-Ball Multiball!)
+  const core = {
     x: 196,
-    y: 392,
+    y: 252,
     r: 19,
-    open: false,
+    exposed: false,
+    locks: 0,
+    locksNeeded: 2,
     captureTimer: 0,
     cooldown: 0,
     capturedBall: null,
@@ -159,53 +222,62 @@ export function createCyberGridTable() {
 
   // Left Outlane Laser Kickback Sensor
   const kickback = {
-    x: 36,
-    y: 602,
+    x: 32,
+    y: 610,
     r: 14,
     armed: true,
     flash: 0,
   };
 
-  // Dual Flippers (swept capsules)
+  // Glowing Playfield Shot Chevrons (guide player's eyes directly toward active lanes!)
+  const shotArrows = [
+    { id: 'orbit',      x: 36,  y: 355, angle: -Math.PI / 2, color: '#38bdf8', label: 'SPINNER' },
+    { id: 'ramp-left',  x: 93,  y: 386, angle: -Math.PI / 2 - 0.14, color: '#22d3ee', label: 'RAMP' },
+    { id: 'core',       x: 196, y: 354, angle: -Math.PI / 2, color: '#fb923c', label: 'CORE' },
+    { id: 'ramp-right', x: 279, y: 392, angle: -Math.PI / 2 + 0.14, color: '#e879f9', label: 'RAMP' },
+  ];
+
+  // Longer, Snappier Collinear 72px Flippers
   const flippers = {
     left: {
       side: 'left',
-      px: 116,
-      py: 654,
-      length: 66,
-      rBase: 9.5,
-      rTip: 6.5,
-      restAngle: 0.43,
-      upAngle: -0.52,
-      angle: 0.43,
-      prevAngle: 0.43,
+      px: 114,
+      py: 658,
+      length: 72,
+      rBase: 8.5,
+      rTip: 5.5,
+      restAngle: 0.44,
+      upAngle: -0.54,
+      angle: 0.44,
+      prevAngle: 0.44,
       angVel: 0,
       pressed: false,
     },
     right: {
       side: 'right',
-      px: 276,
-      py: 654,
-      length: 66,
-      rBase: 9.5,
-      rTip: 6.5,
-      restAngle: Math.PI - 0.43,
-      upAngle: Math.PI + 0.52,
-      angle: Math.PI - 0.43,
-      prevAngle: Math.PI - 0.43,
+      px: 278,
+      py: 658,
+      length: 72,
+      rBase: 8.5,
+      rTip: 5.5,
+      restAngle: Math.PI - 0.44,
+      upAngle: Math.PI + 0.54,
+      angle: Math.PI - 0.44,
+      prevAngle: Math.PI - 0.44,
       angVel: 0,
       pressed: false,
     },
   };
 
-  // Rounded bumper posts at key wall ends so ball glides smoothly around sharp tips
+  // Smooth rounded rubber posts at rail tips
   const posts = [
-    { x: 108, y: 96, r: 5 }, { x: 166, y: 90, r: 5 }, { x: 226, y: 90, r: 5 }, { x: 284, y: 96, r: 5 },
-    { x: 108, y: 146, r: 5 }, { x: 166, y: 146, r: 5 }, { x: 226, y: 146, r: 5 }, { x: 284, y: 146, r: 5 },
-    { x: 62, y: 332, r: 6 }, { x: 332, y: 318, r: 6 },
-    { x: 54, y: 518, r: 5 }, { x: 338, y: 518, r: 5 },
-    { x: 76, y: 520, r: 6 }, { x: 316, y: 520, r: 6 },
-    { x: 126, y: 614, r: 6 }, { x: 266, y: 614, r: 6 },
+    { x: 102, y: 86, r: 4 }, { x: 154, y: 80, r: 4 }, { x: 206, y: 80, r: 4 }, { x: 258, y: 86, r: 4 },
+    { x: 102, y: 136, r: 4 }, { x: 154, y: 136, r: 4 }, { x: 206, y: 136, r: 4 }, { x: 258, y: 136, r: 4 },
+    { x: 56, y: 330, r: 5 }, { x: 66, y: 365, r: 4.5 }, { x: 120, y: 348, r: 4.5 },
+    { x: 252, y: 356, r: 4.5 }, { x: 306, y: 370, r: 4.5 },
+    { x: 48, y: 536, r: 4 }, { x: 344, y: 536, r: 4 },
+    { x: 82, y: 538, r: 4.5 }, { x: 310, y: 538, r: 4.5 },
+    { x: 128, y: 624, r: 4.5 }, { x: 264, y: 624, r: 4.5 },
   ];
 
   return {
@@ -215,9 +287,11 @@ export function createCyberGridTable() {
     bumpers,
     rollovers,
     dropTargets,
+    ramps,
     spinner,
-    vault,
+    core,
     kickback,
+    shotArrows,
     flippers,
     posts,
   };

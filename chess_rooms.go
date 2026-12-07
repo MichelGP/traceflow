@@ -5,8 +5,12 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -14,12 +18,12 @@ import (
 )
 
 const (
-	maxChessRooms         = 256
-	chessRoomIdleTTL      = 30 * time.Minute
-	maxChessBodyBytes     = 4 * 1024
-	chessLongPollWait     = 8 * time.Second
-	chessJoinKeyAlphabet  = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	chessJoinKeyLen       = 6
+	maxChessRooms        = 512
+	chessRoomIdleTTL     = 14 * 24 * time.Hour // Multi-day correspondence support (14 days idle!)
+	maxChessBodyBytes    = 4 * 1024
+	chessLongPollWait    = 8 * time.Second
+	chessJoinKeyAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	chessJoinKeyLen      = 6
 )
 
 var (
@@ -27,9 +31,9 @@ var (
 	validSquareRe    = regexp.MustCompile(`^[a-h][1-8]$`)
 
 	errRoomNotFound  = errors.New("chess room not found or expired")
-	errRoomFull      = errors.New("chess room already has two players")
 	errRoomCap       = errors.New("too many active chess rooms — try again soon")
 	errSeatAuth      = errors.New("invalid player seat token")
+	errSeatProtected = errors.New("that seat is locked by a claimed ✓ tag — link your tag on / first")
 	errNotYourTurn   = errors.New("it is not your turn")
 	errGameNotActive = errors.New("match is not currently in progress")
 	errInvalidMove   = errors.New("invalid chess move payload")
@@ -40,6 +44,15 @@ type ChessSeat struct {
 	Verified bool    `json:"verified,omitempty"`
 	Score    float64 `json:"score"`
 	token    string
+	deviceID string
+}
+
+type persistedChessSeat struct {
+	Name     string  `json:"name"`
+	Verified bool    `json:"verified,omitempty"`
+	Score    float64 `json:"score"`
+	Token    string  `json:"token"`
+	DeviceID string  `json:"deviceId,omitempty"`
 }
 
 type ChessNetMove struct {
@@ -67,10 +80,32 @@ type ChessRoomSnapshot struct {
 	BlackMs           int64          `json:"blackMs"`
 	TurnStartedUnixMs int64          `json:"turnStartedUnixMs"`
 	ServerNowMs       int64          `json:"serverNowMs"`
+	UpdatedAt         string         `json:"updatedAt,omitempty"`
 	Moves             []ChessNetMove `json:"moves"`
 	DrawOfferBy       string         `json:"drawOfferBy,omitempty"`
 	RematchBy         string         `json:"rematchBy,omitempty"`
 	MyColor           string         `json:"myColor,omitempty"`
+}
+
+type persistedChessRoom struct {
+	Code              string              `json:"code"`
+	Seq               int                 `json:"seq"`
+	Status            string              `json:"status"`
+	Result            string              `json:"result,omitempty"`
+	Reason            string              `json:"reason,omitempty"`
+	TimeControl       string              `json:"timeControl"`
+	BaseMs            int64               `json:"baseMs"`
+	IncMs             int64               `json:"incMs"`
+	White             *persistedChessSeat `json:"white,omitempty"`
+	Black             *persistedChessSeat `json:"black,omitempty"`
+	Turn              string              `json:"turn"`
+	WhiteMs           int64               `json:"whiteMs"`
+	BlackMs           int64               `json:"blackMs"`
+	TurnStartedUnixMs int64               `json:"turnStartedUnixMs"`
+	Moves             []ChessNetMove      `json:"moves"`
+	DrawOfferBy       string              `json:"drawOfferBy,omitempty"`
+	RematchBy         string              `json:"rematchBy,omitempty"`
+	UpdatedAt         string              `json:"updatedAt"`
 }
 
 type chessRoom struct {
@@ -95,15 +130,154 @@ type chessRoom struct {
 	notify            chan struct{}
 }
 
-type ChessRoomStore struct {
-	mu    sync.Mutex
-	rooms map[string]*chessRoom
+type ChessJoinInput struct {
+	Name          string
+	Verified      bool
+	DeviceID      string
+	ExistingToken string
+	ReclaimColor  string // optional: "w", "b", or "spectator"
 }
 
-func NewChessRoomStore() *ChessRoomStore {
-	return &ChessRoomStore{
-		rooms: make(map[string]*chessRoom),
+type ChessJoinResult struct {
+	Room          ChessRoomSnapshot `json:"room"`
+	Color         string            `json:"color,omitempty"`
+	SeatToken     string            `json:"seatToken,omitempty"`
+	NeedsSeatPick bool              `json:"needsSeatPick,omitempty"`
+	Spectator     bool              `json:"spectator,omitempty"`
+}
+
+type ChessRoomStore struct {
+	filePath string
+	mu       sync.Mutex
+	writeMu  sync.Mutex
+	rooms    map[string]*chessRoom
+}
+
+func NewChessRoomStore(filePath string) (*ChessRoomStore, error) {
+	if filePath != "" {
+		if err := os.MkdirAll(filepath.Dir(filePath), 0o755); err != nil {
+			return nil, fmt.Errorf("create chess room store dir: %w", err)
+		}
 	}
+	s := &ChessRoomStore{
+		filePath: filePath,
+		rooms:    make(map[string]*chessRoom),
+	}
+	if filePath != "" {
+		if err := s.loadFromDisk(); err != nil {
+			return nil, fmt.Errorf("load chess rooms: %w", err)
+		}
+	}
+	return s, nil
+}
+
+func (s *ChessRoomStore) loadFromDisk() error {
+	raw, err := os.ReadFile(s.filePath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	var saved map[string]persistedChessRoom
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		return nil
+	}
+	now := time.Now().UTC()
+	for code, pr := range saved {
+		ts, err := time.Parse(time.RFC3339Nano, pr.UpdatedAt)
+		if err != nil {
+			ts = now
+		}
+		if now.Sub(ts) > chessRoomIdleTTL {
+			continue
+		}
+		r := &chessRoom{
+			code:              pr.Code,
+			seq:               pr.Seq,
+			status:            pr.Status,
+			result:            pr.Result,
+			reason:            pr.Reason,
+			timeControl:       pr.TimeControl,
+			baseMs:            pr.BaseMs,
+			incMs:             pr.IncMs,
+			turn:              pr.Turn,
+			whiteMs:           pr.WhiteMs,
+			blackMs:           pr.BlackMs,
+			turnStartedUnixMs: pr.TurnStartedUnixMs,
+			moves:             pr.Moves,
+			drawOfferBy:       pr.DrawOfferBy,
+			rematchBy:         pr.RematchBy,
+			updatedAt:         ts,
+			notify:            make(chan struct{}),
+		}
+		if r.moves == nil {
+			r.moves = make([]ChessNetMove, 0, 32)
+		}
+		if pr.White != nil {
+			r.white = &ChessSeat{
+				Name: pr.White.Name, Verified: pr.White.Verified, Score: pr.White.Score,
+				token: pr.White.Token, deviceID: pr.White.DeviceID,
+			}
+		}
+		if pr.Black != nil {
+			r.black = &ChessSeat{
+				Name: pr.Black.Name, Verified: pr.Black.Verified, Score: pr.Black.Score,
+				token: pr.Black.Token, deviceID: pr.Black.DeviceID,
+			}
+		}
+		s.rooms[code] = r
+	}
+	return nil
+}
+
+func (s *ChessRoomStore) snapshotPersistedLocked() map[string]persistedChessRoom {
+	out := make(map[string]persistedChessRoom, len(s.rooms))
+	for code, r := range s.rooms {
+		movesCopy := make([]ChessNetMove, len(r.moves))
+		copy(movesCopy, r.moves)
+		pr := persistedChessRoom{
+			Code:              r.code,
+			Seq:               r.seq,
+			Status:            r.status,
+			Result:            r.result,
+			Reason:            r.reason,
+			TimeControl:       r.timeControl,
+			BaseMs:            r.baseMs,
+			IncMs:             r.incMs,
+			Turn:              r.turn,
+			WhiteMs:           r.whiteMs,
+			BlackMs:           r.blackMs,
+			TurnStartedUnixMs: r.turnStartedUnixMs,
+			Moves:             movesCopy,
+			DrawOfferBy:       r.drawOfferBy,
+			RematchBy:         r.rematchBy,
+			UpdatedAt:         r.updatedAt.UTC().Format(time.RFC3339Nano),
+		}
+		if r.white != nil {
+			pr.White = &persistedChessSeat{
+				Name: r.white.Name, Verified: r.white.Verified, Score: r.white.Score,
+				Token: r.white.token, DeviceID: r.white.deviceID,
+			}
+		}
+		if r.black != nil {
+			pr.Black = &persistedChessSeat{
+				Name: r.black.Name, Verified: r.black.Verified, Score: r.black.Score,
+				Token: r.black.token, DeviceID: r.black.deviceID,
+			}
+		}
+		out[code] = pr
+	}
+	return out
+}
+
+func (s *ChessRoomStore) persistSnapshot(snap map[string]persistedChessRoom) {
+	if s.filePath == "" {
+		return
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	_ = atomicWriteJSON(s.filePath, snap)
 }
 
 func parseChessTimeControl(tc string) (label string, baseMs int64, incMs int64) {
@@ -117,6 +291,14 @@ func parseChessTimeControl(tc string) (label string, baseMs int64, incMs int64) 
 	default:
 		return "unlimited", 0, 0
 	}
+}
+
+func sanitizeDeviceID(raw string) string {
+	s := strings.TrimSpace(raw)
+	if len(s) > 48 {
+		s = s[:48]
+	}
+	return s
 }
 
 func randomSeatToken() string {
@@ -145,6 +327,20 @@ func (s *ChessRoomStore) pruneLocked(now time.Time) {
 			delete(s.rooms, code)
 		}
 	}
+	// If still at capacity, evict the single oldest room (preferring finished rooms first)
+	if len(s.rooms) >= maxChessRooms {
+		var victim string
+		var oldest time.Time
+		for code, r := range s.rooms {
+			if victim == "" || (r.status == "finished" && s.rooms[victim].status != "finished") || r.updatedAt.Before(oldest) {
+				victim = code
+				oldest = r.updatedAt
+			}
+		}
+		if victim != "" {
+			delete(s.rooms, victim)
+		}
+	}
 }
 
 func (r *chessRoom) bumpLocked(now time.Time) {
@@ -160,17 +356,18 @@ func (r *chessRoom) snapshotLocked(now time.Time, myColor string) ChessRoomSnaps
 	if r.white != nil {
 		c := *r.white
 		c.token = ""
+		c.deviceID = ""
 		wCopy = &c
 	}
 	if r.black != nil {
 		c := *r.black
 		c.token = ""
+		c.deviceID = ""
 		bCopy = &c
 	}
 	moves := make([]ChessNetMove, len(r.moves))
 	copy(moves, r.moves)
 
-	// Project live clocks without mutating state during read
 	wMs := r.whiteMs
 	bMs := r.blackMs
 	if r.status == "playing" && r.baseMs > 0 && len(r.moves) >= 1 && r.turnStartedUnixMs > 0 {
@@ -206,6 +403,7 @@ func (r *chessRoom) snapshotLocked(now time.Time, myColor string) ChessRoomSnaps
 		BlackMs:           bMs,
 		TurnStartedUnixMs: r.turnStartedUnixMs,
 		ServerNowMs:       nowMs,
+		UpdatedAt:         r.updatedAt.UTC().Format(time.RFC3339),
 		Moves:             moves,
 		DrawOfferBy:       r.drawOfferBy,
 		RematchBy:         r.rematchBy,
@@ -224,6 +422,43 @@ func (r *chessRoom) seatForTokenLocked(tok string) string {
 		return "b"
 	}
 	return ""
+}
+
+func (r *chessRoom) seatForDeviceLocked(dev string) string {
+	if dev == "" {
+		return ""
+	}
+	if r.white != nil && r.white.deviceID != "" && subtle.ConstantTimeCompare([]byte(r.white.deviceID), []byte(dev)) == 1 {
+		return "w"
+	}
+	if r.black != nil && r.black.deviceID != "" && subtle.ConstantTimeCompare([]byte(r.black.deviceID), []byte(dev)) == 1 {
+		return "b"
+	}
+	return ""
+}
+
+func (r *chessRoom) seatForVerifiedNameLocked(name string) string {
+	if name == "" {
+		return ""
+	}
+	low := strings.ToLower(name)
+	if r.white != nil && strings.ToLower(r.white.Name) == low {
+		return "w"
+	}
+	if r.black != nil && strings.ToLower(r.black.Name) == low {
+		return "b"
+	}
+	return ""
+}
+
+func (r *chessRoom) seatByColorLocked(color string) *ChessSeat {
+	if color == "w" {
+		return r.white
+	}
+	if color == "b" {
+		return r.black
+	}
+	return nil
 }
 
 func (r *chessRoom) finishLocked(result, reason string) {
@@ -254,11 +489,12 @@ func (r *chessRoom) finishLocked(result, reason string) {
 	}
 }
 
-func (s *ChessRoomStore) Create(playerName string, verified bool, side, timeControl string) (ChessRoomSnapshot, string, string, error) {
+func (s *ChessRoomStore) Create(playerName string, verified bool, deviceID, side, timeControl string) (ChessRoomSnapshot, string, string, error) {
 	name := sanitizeTag(playerName)
 	if name == "" {
 		name = "Player"
 	}
+	dev := sanitizeDeviceID(deviceID)
 	tcLabel, baseMs, incMs := parseChessTimeControl(timeControl)
 	chosenSide := strings.ToLower(strings.TrimSpace(side))
 	if chosenSide != "w" && chosenSide != "b" {
@@ -273,15 +509,14 @@ func (s *ChessRoomStore) Create(playerName string, verified bool, side, timeCont
 
 	now := time.Now().UTC()
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	s.pruneLocked(now)
 	if len(s.rooms) >= maxChessRooms {
+		s.mu.Unlock()
 		return ChessRoomSnapshot{}, "", "", errRoomCap
 	}
 
 	var code string
-	for tries := 0; tries < 20; tries++ {
+	for tries := 0; tries < 24; tries++ {
 		c := randomJoinCode()
 		if _, exists := s.rooms[c]; !exists {
 			code = c
@@ -289,11 +524,12 @@ func (s *ChessRoomStore) Create(playerName string, verified bool, side, timeCont
 		}
 	}
 	if code == "" {
+		s.mu.Unlock()
 		return ChessRoomSnapshot{}, "", "", errRoomCap
 	}
 
 	tok := randomSeatToken()
-	seat := &ChessSeat{Name: name, Verified: verified, token: tok}
+	seat := &ChessSeat{Name: name, Verified: verified, token: tok, deviceID: dev}
 	room := &chessRoom{
 		code:        code,
 		seq:         1,
@@ -314,51 +550,134 @@ func (s *ChessRoomStore) Create(playerName string, verified bool, side, timeCont
 		room.black = seat
 	}
 	s.rooms[code] = room
-	return room.snapshotLocked(now, chosenSide), chosenSide, tok, nil
+	snap := room.snapshotLocked(now, chosenSide)
+	diskSnap := s.snapshotPersistedLocked()
+	s.mu.Unlock()
+
+	s.persistSnapshot(diskSnap)
+	return snap, chosenSide, tok, nil
 }
 
-func (s *ChessRoomStore) Join(code, playerName string, verified bool, existingToken string) (ChessRoomSnapshot, string, string, error) {
+// Join implements 4-layer automatic seat recovery so players are NEVER locked out by
+// "room already has two players" after closing Safari, locking their phone, or switching devices.
+func (s *ChessRoomStore) Join(code string, in ChessJoinInput) (ChessJoinResult, error) {
 	code = strings.ToUpper(strings.TrimSpace(code))
 	if !validChessCodeRe.MatchString(code) {
-		return ChessRoomSnapshot{}, "", "", errRoomNotFound
+		return ChessJoinResult{}, errRoomNotFound
 	}
-	name := sanitizeTag(playerName)
+	name := sanitizeTag(in.Name)
 	if name == "" {
 		name = "Challenger"
 	}
+	dev := sanitizeDeviceID(in.DeviceID)
+	reclaim := strings.ToLower(strings.TrimSpace(in.ReclaimColor))
 
 	now := time.Now().UTC()
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	s.pruneLocked(now)
 	room, ok := s.rooms[code]
 	if !ok {
-		return ChessRoomSnapshot{}, "", "", errRoomNotFound
+		s.mu.Unlock()
+		return ChessJoinResult{}, errRoomNotFound
 	}
 
-	// Reconnect if caller already holds a valid seat token for this room
-	if seatColor := room.seatForTokenLocked(existingToken); seatColor != "" {
-		return room.snapshotLocked(now, seatColor), seatColor, existingToken, nil
+	if reclaim == "spectator" {
+		snap := room.snapshotLocked(now, "")
+		s.mu.Unlock()
+		return ChessJoinResult{Room: snap, Spectator: true}, nil
 	}
 
-	if room.white != nil && room.black != nil {
-		return ChessRoomSnapshot{}, "", "", errRoomFull
+	// Layer 1: Exact seatToken match (from localStorage)
+	if seatColor := room.seatForTokenLocked(in.ExistingToken); seatColor != "" {
+		seat := room.seatByColorLocked(seatColor)
+		if dev != "" && seat != nil && seat.deviceID != dev {
+			seat.deviceID = dev
+			diskSnap := s.snapshotPersistedLocked()
+			snap := room.snapshotLocked(now, seatColor)
+			s.mu.Unlock()
+			s.persistSnapshot(diskSnap)
+			return ChessJoinResult{Room: snap, Color: seatColor, SeatToken: seat.token}, nil
+		}
+		snap := room.snapshotLocked(now, seatColor)
+		tok := seat.token
+		s.mu.Unlock()
+		return ChessJoinResult{Room: snap, Color: seatColor, SeatToken: tok}, nil
 	}
 
-	tok := randomSeatToken()
-	seat := &ChessSeat{Name: name, Verified: verified, token: tok}
-	var assigned string
-	if room.white == nil {
-		room.white = seat
-		assigned = "w"
-	} else {
-		room.black = seat
-		assigned = "b"
+	// Layer 2: Persistent deviceId match (survives lost room entry or fresh tab)
+	if seatColor := room.seatForDeviceLocked(dev); seatColor != "" {
+		seat := room.seatByColorLocked(seatColor)
+		snap := room.snapshotLocked(now, seatColor)
+		tok := seat.token
+		s.mu.Unlock()
+		return ChessJoinResult{Room: snap, Color: seatColor, SeatToken: tok}, nil
 	}
-	room.status = "playing"
-	room.bumpLocked(now)
-	return room.snapshotLocked(now, assigned), assigned, tok, nil
+
+	// Layer 3: Verified claimed tag match (seamless phone <-> laptop handoff!)
+	if in.Verified {
+		if seatColor := room.seatForVerifiedNameLocked(name); seatColor != "" {
+			seat := room.seatByColorLocked(seatColor)
+			seat.Verified = true
+			if dev != "" {
+				seat.deviceID = dev
+			}
+			room.updatedAt = now
+			snap := room.snapshotLocked(now, seatColor)
+			tok := seat.token
+			diskSnap := s.snapshotPersistedLocked()
+			s.mu.Unlock()
+			s.persistSnapshot(diskSnap)
+			return ChessJoinResult{Room: snap, Color: seatColor, SeatToken: tok}, nil
+		}
+	}
+
+	// Open seat available -> join cleanly as opponent!
+	if room.white == nil || room.black == nil {
+		tok := randomSeatToken()
+		seat := &ChessSeat{Name: name, Verified: in.Verified, token: tok, deviceID: dev}
+		var assigned string
+		if room.white == nil {
+			room.white = seat
+			assigned = "w"
+		} else {
+			room.black = seat
+			assigned = "b"
+		}
+		room.status = "playing"
+		room.bumpLocked(now)
+		snap := room.snapshotLocked(now, assigned)
+		diskSnap := s.snapshotPersistedLocked()
+		s.mu.Unlock()
+		s.persistSnapshot(diskSnap)
+		return ChessJoinResult{Room: snap, Color: assigned, SeatToken: tok}, nil
+	}
+
+	// Layer 4: Room already has 2 players -> allow reclaiming an unclaimed seat (or prompt seat picker!)
+	if reclaim == "w" || reclaim == "b" {
+		seat := room.seatByColorLocked(reclaim)
+		if seat.Verified {
+			// Protected seat! Only verified owner (handled in Layer 3) may reclaim it.
+			s.mu.Unlock()
+			return ChessJoinResult{}, errSeatProtected
+		}
+		// Unclaimed seat -> seamlessly issue fresh seatToken & bind new device!
+		seat.token = randomSeatToken()
+		if dev != "" {
+			seat.deviceID = dev
+		}
+		room.updatedAt = now
+		snap := room.snapshotLocked(now, reclaim)
+		tok := seat.token
+		diskSnap := s.snapshotPersistedLocked()
+		s.mu.Unlock()
+		s.persistSnapshot(diskSnap)
+		return ChessJoinResult{Room: snap, Color: reclaim, SeatToken: tok}, nil
+	}
+
+	// Neither matched nor explicitly picked -> return graceful seat-picker prompt (NO 409 wall!)
+	snap := room.snapshotLocked(now, "")
+	s.mu.Unlock()
+	return ChessJoinResult{Room: snap, NeedsSeatPick: true}, nil
 }
 
 // WaitState returns immediately if room.seq > sinceSeq, or waits up to chessLongPollWait for an update.
@@ -436,24 +755,26 @@ func (s *ChessRoomStore) SubmitMove(code string, in ChessMoveInput) (ChessRoomSn
 	nowMs := now.UnixMilli()
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	room, ok := s.rooms[code]
 	if !ok {
+		s.mu.Unlock()
 		return ChessRoomSnapshot{}, errRoomNotFound
 	}
 	color := room.seatForTokenLocked(in.SeatToken)
 	if color == "" {
+		s.mu.Unlock()
 		return ChessRoomSnapshot{}, errSeatAuth
 	}
 	if room.status != "playing" {
+		s.mu.Unlock()
 		return ChessRoomSnapshot{}, errGameNotActive
 	}
 	if room.turn != color {
+		s.mu.Unlock()
 		return ChessRoomSnapshot{}, errNotYourTurn
 	}
 
-	// Update server-synced blitz clocks (clocks start ticking after move 1)
+	// Update server-synced blitz clocks (unlimited rooms never time out across days!)
 	if room.baseMs > 0 {
 		if len(room.moves) >= 1 && room.turnStartedUnixMs > 0 {
 			elapsed := nowMs - room.turnStartedUnixMs
@@ -466,7 +787,11 @@ func (s *ChessRoomStore) SubmitMove(code string, in ChessMoveInput) (ChessRoomSn
 					room.whiteMs = 0
 					room.finishLocked("black", "timeout")
 					room.bumpLocked(now)
-					return room.snapshotLocked(now, color), nil
+					snap := room.snapshotLocked(now, color)
+					diskSnap := s.snapshotPersistedLocked()
+					s.mu.Unlock()
+					s.persistSnapshot(diskSnap)
+					return snap, nil
 				}
 				room.whiteMs += room.incMs
 			} else {
@@ -475,7 +800,11 @@ func (s *ChessRoomStore) SubmitMove(code string, in ChessMoveInput) (ChessRoomSn
 					room.blackMs = 0
 					room.finishLocked("white", "timeout")
 					room.bumpLocked(now)
-					return room.snapshotLocked(now, color), nil
+					snap := room.snapshotLocked(now, color)
+					diskSnap := s.snapshotPersistedLocked()
+					s.mu.Unlock()
+					s.persistSnapshot(diskSnap)
+					return snap, nil
 				}
 				room.blackMs += room.incMs
 			}
@@ -491,7 +820,6 @@ func (s *ChessRoomStore) SubmitMove(code string, in ChessMoveInput) (ChessRoomSn
 		Color: color,
 		Seq:   len(room.moves) + 1,
 	})
-	// Moving implicitly declines any open draw offer from opponent
 	if room.drawOfferBy != "" && room.drawOfferBy != color {
 		room.drawOfferBy = ""
 	}
@@ -501,7 +829,6 @@ func (s *ChessRoomStore) SubmitMove(code string, in ChessMoveInput) (ChessRoomSn
 		room.turn = "w"
 	}
 
-	// Apply deterministic FIDE game-over state reported by player's engine
 	switch strings.ToLower(strings.TrimSpace(in.Result)) {
 	case "white", "black", "draw":
 		reason := strings.ToLower(strings.TrimSpace(in.Reason))
@@ -514,7 +841,12 @@ func (s *ChessRoomStore) SubmitMove(code string, in ChessMoveInput) (ChessRoomSn
 	}
 
 	room.bumpLocked(now)
-	return room.snapshotLocked(now, color), nil
+	snap := room.snapshotLocked(now, color)
+	diskSnap := s.snapshotPersistedLocked()
+	s.mu.Unlock()
+
+	s.persistSnapshot(diskSnap)
+	return snap, nil
 }
 
 func (s *ChessRoomStore) Action(code, seatToken, action string) (ChessRoomSnapshot, error) {
@@ -527,31 +859,33 @@ func (s *ChessRoomStore) Action(code, seatToken, action string) (ChessRoomSnapsh
 	nowMs := now.UnixMilli()
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	room, ok := s.rooms[code]
 	if !ok {
+		s.mu.Unlock()
 		return ChessRoomSnapshot{}, errRoomNotFound
 	}
 	color := room.seatForTokenLocked(seatToken)
 	if color == "" {
+		s.mu.Unlock()
 		return ChessRoomSnapshot{}, errSeatAuth
 	}
 
+	changed := false
 	switch strings.ToLower(strings.TrimSpace(action)) {
 	case "resign":
-		if room.status != "playing" {
-			return room.snapshotLocked(now, color), nil
+		if room.status == "playing" {
+			if color == "w" {
+				room.finishLocked("black", "resign")
+			} else {
+				room.finishLocked("white", "resign")
+			}
+			room.bumpLocked(now)
+			changed = true
 		}
-		if color == "w" {
-			room.finishLocked("black", "resign")
-		} else {
-			room.finishLocked("white", "resign")
-		}
-		room.bumpLocked(now)
 
 	case "offer_draw":
 		if room.status != "playing" {
+			s.mu.Unlock()
 			return ChessRoomSnapshot{}, errGameNotActive
 		}
 		if room.drawOfferBy != "" && room.drawOfferBy != color {
@@ -560,14 +894,17 @@ func (s *ChessRoomStore) Action(code, seatToken, action string) (ChessRoomSnapsh
 			room.drawOfferBy = color
 		}
 		room.bumpLocked(now)
+		changed = true
 
 	case "accept_draw":
 		if room.status != "playing" {
+			s.mu.Unlock()
 			return ChessRoomSnapshot{}, errGameNotActive
 		}
 		if room.drawOfferBy != "" && room.drawOfferBy != color {
 			room.finishLocked("draw", "draw_agreed")
 			room.bumpLocked(now)
+			changed = true
 		}
 
 	case "flag":
@@ -577,38 +914,50 @@ func (s *ChessRoomStore) Action(code, seatToken, action string) (ChessRoomSnapsh
 				room.whiteMs = 0
 				room.finishLocked("black", "timeout")
 				room.bumpLocked(now)
+				changed = true
 			} else if room.turn == "b" && room.blackMs-elapsed <= 0 {
 				room.blackMs = 0
 				room.finishLocked("white", "timeout")
 				room.bumpLocked(now)
+				changed = true
 			}
 		}
 
 	case "rematch":
-		if room.status != "finished" || room.white == nil || room.black == nil {
-			return room.snapshotLocked(now, color), nil
+		if room.status == "finished" && room.white != nil && room.black != nil {
+			if room.rematchBy != "" && room.rematchBy != color {
+				room.white, room.black = room.black, room.white
+				room.status = "playing"
+				room.result = ""
+				room.reason = ""
+				room.turn = "w"
+				room.whiteMs = room.baseMs
+				room.blackMs = room.baseMs
+				room.turnStartedUnixMs = 0
+				room.moves = room.moves[:0]
+				room.drawOfferBy = ""
+				room.rematchBy = ""
+			} else {
+				room.rematchBy = color
+			}
+			room.bumpLocked(now)
+			changed = true
 		}
-		if room.rematchBy != "" && room.rematchBy != color {
-			// Both players agreed! Swap colors & start a fresh game!
-			room.white, room.black = room.black, room.white
-			room.status = "playing"
-			room.result = ""
-			room.reason = ""
-			room.turn = "w"
-			room.whiteMs = room.baseMs
-			room.blackMs = room.baseMs
-			room.turnStartedUnixMs = 0
-			room.moves = room.moves[:0]
-			room.drawOfferBy = ""
-			room.rematchBy = ""
-		} else {
-			room.rematchBy = color
-		}
-		room.bumpLocked(now)
 
 	default:
+		s.mu.Unlock()
 		return ChessRoomSnapshot{}, errors.New("unknown room action")
 	}
 
-	return room.snapshotLocked(now, room.seatForTokenLocked(seatToken)), nil
+	snap := room.snapshotLocked(now, room.seatForTokenLocked(seatToken))
+	var diskSnap map[string]persistedChessRoom
+	if changed {
+		diskSnap = s.snapshotPersistedLocked()
+	}
+	s.mu.Unlock()
+
+	if changed {
+		s.persistSnapshot(diskSnap)
+	}
+	return snap, nil
 }

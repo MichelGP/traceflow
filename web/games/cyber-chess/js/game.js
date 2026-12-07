@@ -5,7 +5,17 @@ import { ChessEngine, WHITE, BLACK, P, N, B, R, Q, K, sqToAlg, algToSq } from '.
 import { AI_TIERS, chooseBestMove } from './ai.js';
 import { PieceSpriteCache, drawPieceVector } from './pieces.js';
 import { ChessAudio } from './audio.js';
-import { createLiveRoom, joinLiveRoom, sendLiveMove, sendLiveAction, RoomPoller, saveRoomSeat } from './net.js';
+import {
+  createLiveRoom,
+  joinLiveRoom,
+  sendLiveMove,
+  sendLiveAction,
+  RoomPoller,
+  saveRoomSeat,
+  listSavedRooms,
+  removeSavedRoom,
+  fetchRoomOnce,
+} from './net.js';
 import {
   getPlayerName,
   getClaimToken,
@@ -74,7 +84,15 @@ class CyberChessGame {
       btnStartLocal: document.getElementById('btn-start-local'),
       localAutoFlip: document.getElementById('local-auto-flip'),
 
+      liveActiveWrap: document.getElementById('live-active-wrap'),
+      liveActiveList: document.getElementById('live-active-list'),
       liveCreateBox: document.getElementById('live-create-box'),
+      liveSeatPickBox: document.getElementById('live-seat-pick-box'),
+      seatPickCode: document.getElementById('seat-pick-code'),
+      btnReclaimWhite: document.getElementById('btn-reclaim-white'),
+      btnReclaimBlack: document.getElementById('btn-reclaim-black'),
+      btnWatchSpectator: document.getElementById('btn-watch-spectator'),
+      btnCancelSeatPick: document.getElementById('btn-cancel-seat-pick'),
       liveWaitingBox: document.getElementById('live-waiting-box'),
       btnCreateRoom: document.getElementById('btn-create-room'),
       liveKeyDisplay: document.getElementById('live-key-display'),
@@ -121,8 +139,9 @@ class CyberChessGame {
     this.aiSideChoice = 'w';
     this.aiClockChoice = 'unlimited';
     this.liveSideChoice = 'w';
-    this.liveClockChoice = '5+3';
+    this.liveClockChoice = 'unlimited';
     this.localClockChoice = 'unlimited';
+    this.pendingSeatPickCode = '';
     this.localAutoFlip = true;
 
     this.humanColor = WHITE;
@@ -165,16 +184,23 @@ class CyberChessGame {
     this._bindUI();
     this._bindBoardInput();
     this._resize();
+    if (typeof ResizeObserver !== 'undefined' && this.dom.canvas.parentElement) {
+      this._ro = new ResizeObserver(() => this._resize());
+      this._ro.observe(this.dom.canvas.parentElement);
+    }
     window.addEventListener('resize', () => this._resize());
     wireScoreForm(this.dom.scoreForm, this.dom.scoreName);
 
-    // Check URL for direct ?join=XXXXXX invite link
+    // Check URL for direct ?join=XXXXXX invite link, else surface any saved multi-day games!
     const params = new URLSearchParams(window.location.search);
     const joinParam = (params.get('join') || '').trim().toUpperCase();
     if (/^[A-Z2-9]{6}$/.test(joinParam)) {
       this._switchSetupTab('live');
       this.dom.liveJoinInput.value = joinParam;
       this._handleJoinRoom(joinParam);
+    } else if (listSavedRooms().length > 0) {
+      this._switchSetupTab('live');
+      this._refreshSavedRoomsUI();
     }
 
     this._lastFrame = performance.now();
@@ -208,6 +234,7 @@ class CyberChessGame {
       this.audio.unlock();
       this.dom.btnCloseSetup.classList.toggle('hidden', !this.matchActive && !this.liveRoom);
       this.dom.setupModal.classList.remove('hidden');
+      this._refreshSavedRoomsUI();
     });
 
     this.dom.btnCloseSetup.addEventListener('click', () => {
@@ -215,7 +242,10 @@ class CyberChessGame {
     });
 
     this.dom.tabAi.addEventListener('click', () => this._switchSetupTab('ai'));
-    this.dom.tabLive.addEventListener('click', () => this._switchSetupTab('live'));
+    this.dom.tabLive.addEventListener('click', () => {
+      this._switchSetupTab('live');
+      this._refreshSavedRoomsUI();
+    });
     this.dom.tabLocal.addEventListener('click', () => this._switchSetupTab('local'));
 
     // Option pills
@@ -294,8 +324,23 @@ class CyberChessGame {
       this._copyText(url, 'Invite link copied!');
     });
     this.dom.btnCancelRoom.addEventListener('click', () => {
-      this._leaveLiveRoom();
       this.dom.liveWaitingBox.classList.add('hidden');
+      this.dom.liveCreateBox.classList.remove('hidden');
+      this._setLiveFeedback('');
+      this._refreshSavedRoomsUI();
+    });
+    this.dom.btnReclaimWhite.addEventListener('click', () => {
+      if (this.pendingSeatPickCode) this._handleJoinRoom(this.pendingSeatPickCode, 'w');
+    });
+    this.dom.btnReclaimBlack.addEventListener('click', () => {
+      if (this.pendingSeatPickCode) this._handleJoinRoom(this.pendingSeatPickCode, 'b');
+    });
+    this.dom.btnWatchSpectator.addEventListener('click', () => {
+      if (this.pendingSeatPickCode) this._handleJoinRoom(this.pendingSeatPickCode, 'spectator');
+    });
+    this.dom.btnCancelSeatPick.addEventListener('click', () => {
+      this.pendingSeatPickCode = '';
+      this.dom.liveSeatPickBox.classList.add('hidden');
       this.dom.liveCreateBox.classList.remove('hidden');
       this._setLiveFeedback('');
     });
@@ -469,10 +514,96 @@ class CyberChessGame {
 
   _syncControlVisibility() {
     const isLive = this.mode === 'live';
+    const isSpec = Boolean(isLive && this.liveRoom?.spectator);
     this.dom.btnUndo.classList.toggle('hidden', isLive);
     this.dom.btnHint.classList.toggle('hidden', isLive);
     this.dom.btnRoomKey.classList.toggle('hidden', !isLive);
-    this.dom.btnDraw.classList.toggle('hidden', !isLive);
+    this.dom.btnDraw.classList.toggle('hidden', !isLive || isSpec);
+    this.dom.btnResign.classList.toggle('hidden', isSpec);
+  }
+
+  async _refreshSavedRoomsUI() {
+    const saved = listSavedRooms();
+    if (!saved.length) {
+      this.dom.liveActiveWrap.classList.add('hidden');
+      return;
+    }
+    this.dom.liveActiveWrap.classList.remove('hidden');
+    this._renderSavedRoomsList(saved);
+
+    // Fetch live statuses in parallel so "YOUR TURN!" badges stay fresh across days!
+    const refreshed = await Promise.all(saved.slice(0, 6).map(async (item) => {
+      try {
+        const snap = await fetchRoomOnce(item.code, item.seatToken);
+        if (!snap) {
+          removeSavedRoom(item.code);
+          return null;
+        }
+        const myCol = snap.myColor || item.color;
+        const opp = myCol === 'w' ? (snap.black?.name || 'Waiting…') : (snap.white?.name || 'Waiting…');
+        saveRoomSeat(item.code, item.seatToken, myCol, {
+          opponent: opp,
+          status: snap.status,
+          turn: snap.turn,
+          movesCount: snap.moves?.length || 0,
+        });
+        return { ...item, color: myCol, opponent: opp, status: snap.status, turn: snap.turn, movesCount: snap.moves?.length || 0 };
+      } catch {
+        return item;
+      }
+    }));
+
+    const liveItems = refreshed.filter(Boolean);
+    if (!liveItems.length) {
+      this.dom.liveActiveWrap.classList.add('hidden');
+      return;
+    }
+    this._renderSavedRoomsList(liveItems);
+  }
+
+  _renderSavedRoomsList(items) {
+    this.dom.liveActiveList.innerHTML = '';
+    for (const item of items) {
+      const isMyTurn = item.status === 'playing' && item.turn === item.color;
+      const row = document.createElement('div');
+      row.className = `active-room-row${isMyTurn ? ' my-turn' : ''}`;
+
+      const info = document.createElement('div');
+      info.className = 'active-room-info';
+      const title = document.createElement('span');
+      title.className = 'active-room-code';
+      title.textContent = `${item.code} · vs ${item.opponent || 'Waiting…'}`;
+      const sub = document.createElement('span');
+      sub.className = 'active-room-sub';
+      if (item.status === 'waiting') sub.textContent = 'Waiting for opponent to join';
+      else if (item.status === 'finished') sub.textContent = `Finished (${item.movesCount || 0} moves) · Tap to rematch`;
+      else sub.textContent = isMyTurn ? `⚡ YOUR TURN! (${item.movesCount || 0} moves)` : `Opponent's turn (${item.movesCount || 0} moves)`;
+      info.append(title, sub);
+
+      const btns = document.createElement('div');
+      btns.className = 'active-room-btns';
+      const goBtn = document.createElement('button');
+      goBtn.type = 'button';
+      goBtn.className = 'mini-resume-btn';
+      goBtn.textContent = 'RESUME';
+      goBtn.addEventListener('click', () => {
+        this.audio.unlock();
+        this._handleJoinRoom(item.code);
+      });
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'mini-del-btn';
+      delBtn.title = 'Remove from saved list';
+      delBtn.textContent = '×';
+      delBtn.addEventListener('click', () => {
+        removeSavedRoom(item.code);
+        this._refreshSavedRoomsUI();
+      });
+      btns.append(goBtn, delBtn);
+
+      row.append(info, btns);
+      this.dom.liveActiveList.appendChild(row);
+    }
   }
 
   // --- Live 2P Multiplayer Room Flows ---
@@ -487,12 +618,14 @@ class CyberChessGame {
         side: this.liveSideChoice,
         timeControl: this.liveClockChoice,
       });
-      this._attachLiveRoom(res.room, res.color, res.seatToken);
+      this._attachLiveRoom(res.room, res.color, res.seatToken, false);
       this.dom.liveCreateBox.classList.add('hidden');
+      this.dom.liveSeatPickBox.classList.add('hidden');
       this.dom.liveWaitingBox.classList.remove('hidden');
       this.dom.liveKeyDisplay.textContent = res.room.code;
-      this.dom.liveWaitStatus.textContent = 'Waiting for opponent to join…';
+      this.dom.liveWaitStatus.textContent = 'Room saved for 14 days — share key or close screen anytime.';
       this._updateUrlJoinParam(res.room.code);
+      this._refreshSavedRoomsUI();
     } catch (err) {
       this._setLiveFeedback(err.message || 'Could not create room');
     } finally {
@@ -500,7 +633,7 @@ class CyberChessGame {
     }
   }
 
-  async _handleJoinRoom(rawCode) {
+  async _handleJoinRoom(rawCode, reclaimColor = '') {
     const code = String(rawCode || '').trim().toUpperCase();
     if (code.length !== 6) {
       this._setLiveFeedback('Enter the full 6-character join key');
@@ -514,13 +647,37 @@ class CyberChessGame {
         code,
         name,
         claimToken: getClaimToken(name),
+        reclaimColor,
       });
-      this._attachLiveRoom(res.room, res.color, res.seatToken);
+
+      if (res.needsSeatPick) {
+        this.pendingSeatPickCode = res.room.code;
+        this.dom.seatPickCode.textContent = res.room.code;
+        const w = res.room.white;
+        const b = res.room.black;
+        this.dom.btnReclaimWhite.textContent = `♟ CONTINUE AS CYAN (${w ? `${w.name}${w.verified ? ' ✓' : ''}` : 'White'})`;
+        this.dom.btnReclaimBlack.textContent = `♟ CONTINUE AS CRIMSON (${b ? `${b.name}${b.verified ? ' ✓' : ''}` : 'Black'})`;
+        this.dom.liveCreateBox.classList.add('hidden');
+        this.dom.liveWaitingBox.classList.add('hidden');
+        this.dom.liveSeatPickBox.classList.remove('hidden');
+        return;
+      }
+
+      this.pendingSeatPickCode = '';
+      this.dom.liveSeatPickBox.classList.add('hidden');
+      this.dom.liveCreateBox.classList.remove('hidden');
+      this._attachLiveRoom(res.room, res.color || 'w', res.seatToken || '', Boolean(res.spectator));
       this._updateUrlJoinParam(res.room.code);
-      this.dom.setupModal.classList.add('hidden');
-      this._showToast(`Joined Room ${res.room.code}!`);
+      if (res.room.status === 'waiting') {
+        this.dom.liveCreateBox.classList.add('hidden');
+        this.dom.liveWaitingBox.classList.remove('hidden');
+        this.dom.liveKeyDisplay.textContent = res.room.code;
+      } else {
+        this.dom.setupModal.classList.add('hidden');
+      }
+      this._showToast(res.spectator ? `Watching Room ${res.room.code}` : `Connected to Room ${res.room.code}!`);
     } catch (err) {
-      this._setLiveFeedback(err.message || 'Room not found or already full');
+      this._setLiveFeedback(err.message || 'Room not found or expired');
     } finally {
       this.dom.btnJoinRoom.disabled = false;
     }
@@ -535,10 +692,10 @@ class CyberChessGame {
     } catch { /* ignore */ }
   }
 
-  _attachLiveRoom(roomSnap, myColorStr, seatToken) {
+  _attachLiveRoom(roomSnap, myColorStr, seatToken, spectator = false) {
     this._leaveLiveRoom();
     this.mode = 'live';
-    this.humanColor = myColorStr === 'w' ? WHITE : BLACK;
+    this.humanColor = myColorStr === 'b' ? BLACK : WHITE;
     this.flipped = this.humanColor === BLACK;
 
     const poller = new RoomPoller(
@@ -554,6 +711,7 @@ class CyberChessGame {
       code: roomSnap.code,
       seatToken,
       myColor: myColorStr,
+      spectator,
       poller,
       lastSnap: null,
       submitting: false,
@@ -562,7 +720,7 @@ class CyberChessGame {
     this._syncControlVisibility();
     this._syncLiveRoomSnapshot(roomSnap, false);
     poller.start(roomSnap.seq);
-    trackEvent('cyber-chess', 'start', { view: 'live' });
+    trackEvent('cyber-chess', 'start', { view: spectator ? 'live-spectator' : 'live' });
   }
 
   _leaveLiveRoom() {
@@ -579,15 +737,21 @@ class CyberChessGame {
     this.liveRoom.lastSnap = snap;
     this.liveRoom.poller.setSeq(snap.seq);
 
-    // Handle color swap after rematch!
-    if (snap.myColor && (snap.myColor === 'w' || snap.myColor === 'b')) {
+    // Handle color swap after rematch & persist fresh metadata in localStorage!
+    if (!this.liveRoom.spectator && snap.myColor && (snap.myColor === 'w' || snap.myColor === 'b')) {
       if (snap.myColor !== this.liveRoom.myColor) {
         this.liveRoom.myColor = snap.myColor;
         this.humanColor = snap.myColor === 'w' ? WHITE : BLACK;
         this.flipped = this.humanColor === BLACK;
-        saveRoomSeat(snap.code, this.liveRoom.seatToken, snap.myColor);
         this._rebuildBoardCache();
       }
+      const oppName = snap.myColor === 'w' ? (snap.black?.name || '') : (snap.white?.name || '');
+      saveRoomSeat(snap.code, this.liveRoom.seatToken, snap.myColor, {
+        opponent: oppName,
+        status: snap.status,
+        turn: snap.turn,
+        movesCount: snap.moves?.length || 0,
+      });
     }
 
     // Sync clocks
@@ -784,7 +948,14 @@ class CyberChessGame {
   _canHumanInteract() {
     if (!this.matchActive || this.pendingPromo) return false;
     if (this.mode === 'ai') return !this.aiThinking && this.engine.turn === this.humanColor;
-    if (this.mode === 'live') return Boolean(this.liveRoom && !this.liveRoom.submitting && this.engine.turn === this.humanColor);
+    if (this.mode === 'live') {
+      return Boolean(
+        this.liveRoom &&
+        !this.liveRoom.spectator &&
+        !this.liveRoom.submitting &&
+        this.engine.turn === this.humanColor,
+      );
+    }
     return true; // 2P Local
   }
 

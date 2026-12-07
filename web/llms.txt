@@ -1,6 +1,6 @@
 # Traceflow Arcade
 
-> Traceflow Arcade (https://traceflow.nl) is a free, instant-play, ad-free neon browser game arcade built for both phones (iPhone/Android) and desktops. It hosts 12 handcrafted zero-install HTML5/Canvas + Web Audio games, persistent global Top 10 scoreboards, zero-account player tag claiming, and live join-key multiplayer chess.
+> Traceflow Arcade (https://traceflow.nl) is a free, instant-play, ad-free neon browser game arcade built for both phones (iPhone/Android) and desktops. It hosts 13 handcrafted zero-install HTML5/Canvas + Web Audio games, persistent global Top 10 scoreboards, zero-account player tag claiming, and 14-day persistent join-key multiplayer for Cyber Chess and Ship Battle (Space Zeeslag).
 
 ## Mobile 4x4 Arcade Games (Touch & Gyroscope Optimized)
 
@@ -12,8 +12,9 @@
 - [Neon Sling](https://traceflow.nl/games/neon-sling/): One-thumb pendulum grapple-swing space runner through Golden Boost Gates and laser barriers.
 - [Saucer Zap](https://traceflow.nl/games/saucer-zap/): Nonstop neon UFO rail-shooter with twin Plasma Rail-Cannons, Chain-Lightning Hyper-Beam, and Armored Motherships.
 - [Tilt Core](https://traceflow.nl/games/tilt-core/): Phone gyroscope neon marble labyrinth using DeviceOrientation tilt controls (with 1-tap Zero-Tilt grip calibration and drag/keyboard fallback) across 10 sectors plus endless mode.
-- [Cyber Chess](https://traceflow.nl/games/cyber-chess/): Pure Classic FIDE chess with custom neon pieces, 4-tier Web Worker AI (Drone to Overlord), local 2P Pass & Play, and live online 2P multiplayer via 6-character Join Key.
-- [Neon Pinball](https://traceflow.nl/games/neon-pinball/): Portrait Cyber Grid arcade pinball with 240 Hz sub-stepped flipper physics, Tri-Core Pop Bumpers, Laser Kickback, 12s Ball Save, and 3-Ball Multiball.
+- [Cyber Chess](https://traceflow.nl/games/cyber-chess/): Pure Classic FIDE chess with custom neon pieces, 4-tier Web Worker AI (Drone to Overlord), local 2P Pass & Play, and 14-day persistent multi-day online 2P multiplayer via 6-character Join Key with lockout-proof seat recovery.
+- [Neon Pinball](https://traceflow.nl/games/neon-pinball/): Portrait Cyber Grid arcade pinball with 480 Hz fan-layout flipper physics, twin overhead wireform return ramps, Skill Shot, Core Shields, 3-Ball Multiball, and Jackpots.
+- [Ship Battle](https://traceflow.nl/games/ship-battle/): Space-themed Zeeslag (Battleship) with 5 neon starships on a 10x10 sector grid, Hit = Bonus Shot rules, Admiral Hunt/Target AI + Top 10 leaderboard, and 14-day persistent join-key multiplayer with strict server-side fog-of-war.
 
 ## Desktop Command & Music Studio Editions
 
