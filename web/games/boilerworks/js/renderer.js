@@ -1,7 +1,10 @@
 // Cutaway Living Technical Drawing Renderer for Boilerworks (Phone & Desktop).
-// Supports two drafting paper themes: 'blueprint' (Cyanotype Neon) and 'paper' (Childhood Graph Paper).
+// Seamless 3-pass cutaway glass pipes, visible pump fluid, heated pipe °C badges & shimmer,
+// 10 epic failure visuals (cracks, geysers, twin vat waterfalls, ice plugs, 3-tile backdraft
+// flames, burnt tar, electric turbine arcs, flying brass corks, shockwave rings & screen shake),
+// and switchable Blueprint Neon / Childhood Graph Paper themes!
 
-import { SUBSTANCES, SOLIDS, FLUID_CELL_TYPES } from './sim.js';
+import { SUBSTANCES, SOLIDS } from './sim.js';
 
 const THEMES = {
   blueprint: {
@@ -21,7 +24,7 @@ const THEMES = {
     glassStroke: '#7dd3fc',
     wallFill: '#1e293b',
     wallHatch: 'rgba(148, 163, 184, 0.22)',
-    labelBg: 'rgba(5, 11, 24, 0.86)',
+    labelBg: 'rgba(5, 11, 24, 0.88)',
     labelText: '#f8fafc',
   },
   paper: {
@@ -41,7 +44,7 @@ const THEMES = {
     glassStroke: '#334155',
     wallFill: '#cbd5e1',
     wallHatch: 'rgba(30, 41, 59, 0.28)',
-    labelBg: 'rgba(30, 41, 59, 0.9)',
+    labelBg: 'rgba(30, 41, 59, 0.92)',
     labelText: '#f8fafc',
   },
 };
@@ -106,7 +109,10 @@ export class BoilerRenderer {
     ctx.fillStyle = bgG;
     ctx.fillRect(0, 0, this.viewW, this.viewH);
 
-    ctx.translate(this.offsetX, this.offsetY);
+    // Dramatic micro-camera shake on explosions, bursts, ice shatters & backdrafts!
+    const sx = sim.shake > 0 ? (Math.random() - 0.5) * sim.shake : 0;
+    const sy = sim.shake > 0 ? (Math.random() - 0.5) * sim.shake : 0;
+    ctx.translate(this.offsetX + sx, this.offsetY + sy);
 
     // Drafting Board Grid & Blueprint Frame
     ctx.strokeStyle = th.gridMinor;
@@ -122,7 +128,6 @@ export class BoilerRenderer {
     }
     ctx.stroke();
 
-    // Major drafting lines every 3 cells
     ctx.strokeStyle = th.gridMajor;
     ctx.beginPath();
     for (let c = 0; c <= sim.cols; c += 3) {
@@ -139,22 +144,15 @@ export class BoilerRenderer {
     ctx.lineWidth = 2;
     ctx.strokeRect(0, 0, boardW, boardH);
 
-    // Mechanical Power Link Pulses (when Steam Turbines are spinning!)
+    // Mechanical Power Link Pulses
     if (sim.mechPower > 0.08 && sim.running) {
       this._drawPowerAura(ctx, sim, cs);
     }
 
-    // Pass 1: Pipes & Connectors (drawn beneath machines for crisp flange joins)
-    for (let r = 0; r < sim.rows; r++) {
-      for (let c = 0; c < sim.cols; c++) {
-        const cell = sim.grid[r][c];
-        if (cell.type === 'pipe' || cell.type === 'valve') {
-          this._drawPipeCell(ctx, sim, cell, cs, th);
-        }
-      }
-    }
+    // PASS 1 (3-LAYER SEAMLESS CUTAWAY PIPES — ZERO TILE SEAMS!)
+    this._drawAllPipesSeamless(ctx, sim, cs, th);
 
-    // Pass 2: Machines, Burners, Boilers, Vats, Mixers, Belts, Sources, Drains
+    // PASS 2: Machines, Burners, Boilers, Vats, Mixers, Belts, Sources, Drains
     for (let r = 0; r < sim.rows; r++) {
       for (let c = 0; c < sim.cols; c++) {
         const cell = sim.grid[r][c];
@@ -163,37 +161,52 @@ export class BoilerRenderer {
       }
     }
 
-    // Pass 3: Falling Liquid Pours (open faucet droplets)
+    // PASS 3: Falling Liquid Pours, Vat Waterfalls & Burst Spray Jets
     for (const d of sim.droplets) {
       const sub = SUBSTANCES[d.fluid] || SUBSTANCES.water;
       ctx.fillStyle = sub.color;
       ctx.beginPath();
-      ctx.ellipse(d.x * cs, d.y * cs, cs * 0.09, cs * 0.16, 0, 0, Math.PI * 2);
+      ctx.ellipse(d.x * cs, d.y * cs, cs * 0.095, cs * 0.16, Math.atan2(d.vy, d.vx || 0.001) - Math.PI / 2, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#ffffff';
-      ctx.globalAlpha = 0.65;
+      ctx.globalAlpha = 0.7;
       ctx.beginPath();
-      ctx.arc(d.x * cs - cs * 0.025, d.y * cs - cs * 0.04, cs * 0.03, 0, Math.PI * 2);
+      ctx.arc(d.x * cs - cs * 0.02, d.y * cs - cs * 0.03, cs * 0.032, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
     }
 
-    // Pass 4: Rolling / Falling Solid Chunks on Lopende Banden!
+    // PASS 4: Rolling / Flying Solid Chunks on Lopende Banden!
     for (const s of sim.solids) {
-      this._drawSolidChunk(ctx, s, cs, th);
+      this._drawSolidChunk(ctx, s, cs);
     }
 
-    // Pass 5: Steam Puffs, Bubbles, Sparks, Splash Drops
+    // PASS 5: Flying Spinning Brass Boiler Corks!
+    for (const ck of sim.corks) {
+      ctx.save();
+      ctx.translate(ck.x * cs, ck.y * cs);
+      ctx.rotate(ck.rot);
+      ctx.fillStyle = '#d97706';
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-6, -5); ctx.lineTo(6, -5); ctx.lineTo(4, 6); ctx.lineTo(-4, 6);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+
+    // PASS 6: Steam Puffs, Smoke, Bubbles, Splash Drops
     for (const b of sim.bubbles) {
       const a = Math.max(0, b.life / b.maxLife);
       ctx.save();
-      ctx.globalAlpha = b.kind === 'steam' ? a * 0.65 : a;
+      ctx.globalAlpha = b.kind === 'steam' || b.kind === 'smoke' ? a * 0.68 : a;
       const px = b.x * cs;
       const py = b.y * cs;
-      const rad = b.kind === 'steam' ? b.size * (1.8 - a * 0.7) : b.size * (0.4 + 0.6 * a);
+      const rad = b.kind === 'steam' || b.kind === 'smoke' ? b.size * (2.0 - a * 0.8) : b.size * (0.45 + 0.55 * a);
       if (b.kind === 'bubble') {
         ctx.strokeStyle = b.color;
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.arc(px, py, rad, 0, Math.PI * 2); ctx.stroke();
       } else {
         ctx.fillStyle = b.color;
@@ -202,7 +215,71 @@ export class BoilerRenderer {
       ctx.restore();
     }
 
-    // Pass 6: Hover Preview & Selected Cell Highlight
+    // PASS 7: Flying Shards (Ice Crystals, Copper Rivets, Glass Splinters)
+    for (const sh of sim.shards) {
+      const a = Math.max(0, sh.life / sh.maxLife);
+      ctx.save();
+      ctx.translate(sh.x * cs, sh.y * cs);
+      ctx.rotate(sh.rot);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = a > 0.72 ? '#ffffff' : sh.color;
+      ctx.beginPath();
+      ctx.moveTo(sh.size, 0);
+      ctx.lineTo(-sh.size * 0.65, -sh.size * 0.55);
+      ctx.lineTo(-sh.size * 0.35, sh.size * 0.65);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // PASS 8: Additive Sparks, Shockwave Rings & Electric Lightning Arcs!
+    ctx.save();
+    if (this.themeName === 'blueprint') ctx.globalCompositeOperation = 'lighter';
+
+    for (const rg of sim.rings) {
+      const a = Math.max(0, rg.life);
+      ctx.globalAlpha = a * 0.85;
+      ctx.strokeStyle = rg.color;
+      ctx.lineWidth = 3.2 * a;
+      ctx.beginPath();
+      ctx.arc(rg.x * cs, rg.y * cs, rg.r * cs, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.lineCap = 'round';
+    for (const sp of sim.sparks) {
+      const a = Math.max(0, sp.life / sp.maxLife);
+      const tail = 0.045 + 0.025 * a;
+      ctx.globalAlpha = Math.min(1, a * 1.15);
+      ctx.strokeStyle = sp.color;
+      ctx.lineWidth = sp.width * (0.55 + 0.65 * a);
+      ctx.beginPath();
+      ctx.moveTo((sp.x - sp.vx * tail) * cs, (sp.y - sp.vy * tail) * cs);
+      ctx.lineTo(sp.x * cs, sp.y * cs);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(0.8, sp.width * 0.45 * a);
+      ctx.beginPath();
+      ctx.moveTo((sp.x - sp.vx * tail * 0.35) * cs, (sp.y - sp.vy * tail * 0.35) * cs);
+      ctx.lineTo(sp.x * cs, sp.y * cs);
+      ctx.stroke();
+    }
+
+    for (const arc of sim.arcs) {
+      const a = Math.max(0, arc.life / arc.maxLife);
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = arc.color;
+      ctx.lineWidth = 3.2 * a;
+      ctx.beginPath();
+      arc.pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x * cs, p.y * cs) : ctx.lineTo(p.x * cs, p.y * cs)));
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.3 * a;
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // PASS 9: Hover Preview & Selected Cell Highlight
     if (uiState.hoverCell) {
       const { c, r } = uiState.hoverCell;
       const target = sim.cellAt(c, r);
@@ -227,25 +304,186 @@ export class BoilerRenderer {
       ctx.restore();
     }
 
-    // Pass 7: Floating Callout Popups
+    // PASS 10: Floating Callout Popups
     ctx.font = `800 ${Math.max(10, Math.round(cs * 0.24))}px ui-monospace, monospace`;
     ctx.textAlign = 'center';
     for (const p of sim.popups) {
       const a = Math.min(1, p.life / (p.maxLife * 0.5));
       ctx.save();
       ctx.globalAlpha = Math.max(0, a);
-      const px = p.x * cs;
-      const py = p.y * cs;
-      const tw = ctx.measureText(p.text).width + 10;
+      const px = Math.max(48, Math.min(boardW - 48, p.x * cs));
+      const py = Math.max(16, p.y * cs);
+      const tw = ctx.measureText(p.text).width + 12;
       ctx.fillStyle = th.labelBg;
       ctx.beginPath();
       ctx.roundRect(px - tw / 2, py - 10, tw, 18, 6);
       ctx.fill();
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = 1;
+      ctx.stroke();
       ctx.fillStyle = p.color;
       ctx.fillText(p.text, px, py + 3);
       ctx.restore();
     }
 
+    ctx.restore();
+  }
+
+  _drawAllPipesSeamless(ctx, sim, cs, th) {
+    const pipes = [];
+    for (let r = 0; r < sim.rows; r++) {
+      for (let c = 0; c < sim.cols; c++) {
+        const cell = sim.grid[r][c];
+        if (cell.type !== 'pipe' && cell.type !== 'valve') continue;
+        const up = sim.canFluidConnect(cell, sim.cellAt(c, r - 1));
+        const dn = sim.canFluidConnect(cell, sim.cellAt(c, r + 1));
+        const lt = sim.canFluidConnect(cell, sim.cellAt(c - 1, r));
+        const rt = sim.canFluidConnect(cell, sim.cellAt(c + 1, r));
+        const isFaucet = cell.type === 'pipe' && up && !dn && !lt && !rt;
+        const rx = cell.rattle > 0 ? (Math.random() - 0.5) * cell.rattle * 3.5 : 0;
+        const ry = cell.rattle > 0 ? (Math.random() - 0.5) * cell.rattle * 3.5 : 0;
+        pipes.push({
+          cell,
+          cx: c * cs + cs / 2 + rx,
+          cy: r * cs + cs / 2 + ry,
+          up,
+          dn: dn || isFaucet,
+          lt,
+          rt,
+          isFaucet,
+        });
+      }
+    }
+    if (!pipes.length) return;
+
+    const pw = cs * 0.42;
+    const iw = cs * 0.25;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Layer 1A: Outer continuous steel/drafted casing (NO internal tile seams!)
+    for (const p of pipes) {
+      const stressed = p.cell.crack > 0.2 || p.cell.burstTimer > 0;
+      ctx.strokeStyle = stressed ? '#f43f5e' : th.pipeStroke;
+      ctx.lineWidth = pw + (stressed ? 4.5 : 3);
+      this._tracePipeArms(ctx, p.cx, p.cy, cs, p.up, p.dn, p.lt, p.rt);
+      ctx.stroke();
+    }
+
+    // Layer 1B: Inner hollow cutaway glass channel (erases ALL joint seams!)
+    ctx.strokeStyle = th.pipeInner;
+    ctx.lineWidth = iw;
+    for (const p of pipes) {
+      this._tracePipeArms(ctx, p.cx, p.cy, cs, p.up, p.dn, p.lt, p.rt);
+      ctx.stroke();
+    }
+
+    // Layer 1C: Cutaway flowing fluid streams, animated dashes, heat glow, ice plugs & cracks!
+    for (const p of pipes) {
+      const { cell, cx, cy, up, dn, lt, rt, isFaucet } = p;
+      if (cell.fluid && cell.amount > 0.004) {
+        const sub = SUBSTANCES[cell.fluid] || SUBSTANCES.water;
+        const fillFrac = Math.min(1, Math.max(0.42, cell.amount / (cell.cap * 0.55)));
+        ctx.strokeStyle = sub.color;
+        ctx.globalAlpha = sub.gas ? 0.65 : 0.94;
+        ctx.lineWidth = Math.max(3.5, iw * fillFrac);
+        this._tracePipeArms(ctx, cx, cy, cs, up, dn, lt, rt);
+        ctx.stroke();
+
+        // Warm thermal tint & animated flow streaks!
+        const hotTint = !sub.gas && cell.temp >= 55 ? (cell.temp >= 90 ? '#fb7185' : '#fef08a') : sub.glow;
+        ctx.strokeStyle = hotTint;
+        ctx.globalAlpha = 0.78;
+        ctx.lineWidth = Math.max(1.8, iw * 0.36);
+        ctx.setLineDash([5, 7]);
+        const dirSign = (cell.flowX + cell.flowY) >= 0 ? -1 : 1;
+        ctx.lineDashOffset = dirSign * sim.time * (sub.viscous ? 12 : 44);
+        this._tracePipeArms(ctx, cx, cy, cs, up, dn, lt, rt);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+      }
+
+      // Faucet brass nozzle lip
+      if (isFaucet) {
+        ctx.fillStyle = th.copperHi;
+        ctx.fillRect(cx - pw * 0.45, cell.row * cs + cs - 5, pw * 0.9, 5);
+      }
+
+      // Failure #5: Frozen ice block inside pipe
+      if (cell.frozen > 0.45) {
+        this._drawIceOverlay(ctx, cx, cy, cs * 0.32);
+      }
+
+      // Failure #2: Glowing red spiderweb cracks & active spray flare!
+      if (cell.crack > 0.15) {
+        this._drawCrackOverlay(ctx, cx, cy, cs * 0.28, cell.crack, cell.burstTimer > 0);
+      }
+
+      // Valve hand-wheel overlay
+      if (cell.type === 'valve') {
+        const vCol = cell.valveMode === 'shut' ? '#f43f5e' : (cell.valveMode === 'relief' ? '#facc15' : (cell.valveMode === 'half' ? '#fb923c' : '#34d399'));
+        ctx.fillStyle = th.labelBg;
+        ctx.strokeStyle = vCol;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.arc(cx, cy, cs * 0.24, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(cx - cs * 0.16, cy); ctx.lineTo(cx + cs * 0.16, cy);
+        ctx.moveTo(cx, cy - cs * 0.16); ctx.lineTo(cx, cy + cs * 0.16);
+        ctx.stroke();
+        ctx.fillStyle = vCol;
+        ctx.font = `800 ${Math.max(8, Math.round(cs * 0.18))}px ui-monospace, monospace`;
+        ctx.textAlign = 'center';
+        ctx.fillText(cell.valveMode === 'relief' ? 'REL' : (cell.valveMode === 'shut' ? 'OFF' : (cell.valveMode === 'half' ? '50%' : 'ON')), cx, cell.row * cs + cs - 3);
+      }
+
+      // Live temperature badge on heated pipes (>= 40°C) so you SEE the fire heating flowing water!
+      if (cell.type === 'pipe' && cell.amount > 0.02 && cell.temp >= 40) {
+        const yPill = cell.row * cs + 9;
+        ctx.fillStyle = th.labelBg;
+        ctx.beginPath(); ctx.roundRect(cx - 14, yPill - 7, 28, 12, 4); ctx.fill();
+        ctx.fillStyle = cell.temp >= 95 ? '#fb7185' : (cell.temp >= 60 ? '#fde047' : '#fdba74');
+        ctx.font = `800 ${Math.max(8, Math.round(cs * 0.17))}px ui-monospace, monospace`;
+        ctx.textAlign = 'center';
+        ctx.fillText(`${Math.round(cell.temp)}°`, cx, yPill + 2);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  _drawIceOverlay(ctx, cx, cy, r) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.72)';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r);
+    ctx.lineTo(cx + r * 0.85, cy - r * 0.35);
+    ctx.lineTo(cx + r * 0.7, cy + r * 0.85);
+    ctx.lineTo(cx - r * 0.75, cy + r * 0.75);
+    ctx.lineTo(cx - r * 0.9, cy - r * 0.25);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+
+  _drawCrackOverlay(ctx, cx, cy, r, intensity, bursting) {
+    ctx.save();
+    ctx.strokeStyle = bursting ? '#ffffff' : '#f43f5e';
+    ctx.lineWidth = bursting ? 2.2 : 1.6;
+    ctx.globalAlpha = Math.min(1, intensity + 0.2);
+    ctx.beginPath();
+    ctx.moveTo(cx - r, cy - r * 0.4); ctx.lineTo(cx - r * 0.2, cy); ctx.lineTo(cx + r * 0.8, cy - r * 0.7);
+    ctx.moveTo(cx - r * 0.2, cy); ctx.lineTo(cx + r * 0.5, cy + r * 0.8);
+    ctx.moveTo(cx - r * 0.2, cy); ctx.lineTo(cx - r * 0.6, cy + r * 0.7);
+    ctx.stroke();
+    if (bursting) {
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.75)';
+      ctx.beginPath(); ctx.arc(cx, cy, r * 0.42, 0, Math.PI * 2); ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -261,10 +499,10 @@ export class BoilerRenderer {
     }
     if (!turbines.length || !consumers.length) return;
     ctx.save();
-    ctx.strokeStyle = `rgba(232, 121, 249, ${0.22 * sim.mechPower})`;
+    ctx.strokeStyle = `rgba(232, 121, 249, ${0.24 * sim.mechPower})`;
     ctx.lineWidth = 1.6;
     ctx.setLineDash([6, 8]);
-    ctx.lineDashOffset = -sim.time * 44;
+    ctx.lineDashOffset = -sim.time * 48;
     for (const tb of turbines) {
       const tx = (tb.col + 0.5) * cs;
       const ty = (tb.row + 0.5) * cs;
@@ -274,83 +512,6 @@ export class BoilerRenderer {
         ctx.lineTo((cn.col + 0.5) * cs, (cn.row + 0.5) * cs);
         ctx.stroke();
       }
-    }
-    ctx.restore();
-  }
-
-  _drawPipeCell(ctx, sim, cell, cs, th) {
-    const x = cell.col * cs;
-    const y = cell.row * cs;
-    const cx = x + cs / 2;
-    const cy = y + cs / 2;
-    const pw = cs * 0.36;
-    const iw = cs * 0.22;
-
-    const up = sim.canFluidConnect(cell, sim.cellAt(cell.col, cell.row - 1));
-    const dn = sim.canFluidConnect(cell, sim.cellAt(cell.col, cell.row + 1));
-    const lt = sim.canFluidConnect(cell, sim.cellAt(cell.col - 1, cell.row));
-    const rt = sim.canFluidConnect(cell, sim.cellAt(cell.col + 1, cell.row));
-    const isFaucet = cell.type === 'pipe' && up && !dn && !lt && !rt;
-
-    // Outer metallic/drafted casing
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = th.pipeStroke;
-    ctx.lineWidth = pw + 3;
-    this._tracePipeArms(ctx, cx, cy, cs, up, dn || isFaucet, lt, rt);
-    ctx.stroke();
-
-    // Inner hollow glass channel
-    ctx.strokeStyle = th.pipeInner;
-    ctx.lineWidth = iw;
-    this._tracePipeArms(ctx, cx, cy, cs, up, dn || isFaucet, lt, rt);
-    ctx.stroke();
-
-    // Cutaway fluid stream inside pipe!
-    if (cell.fluid && cell.amount > 0.02) {
-      const sub = SUBSTANCES[cell.fluid] || SUBSTANCES.water;
-      const fillFrac = Math.min(1, Math.max(0.28, cell.amount / (cell.cap * 0.7)));
-      ctx.strokeStyle = sub.color;
-      ctx.globalAlpha = sub.gas ? 0.62 : 0.92;
-      ctx.lineWidth = Math.max(2.5, iw * fillFrac);
-      this._tracePipeArms(ctx, cx, cy, cs, up, dn || isFaucet, lt, rt);
-      ctx.stroke();
-
-      // Animated flow dashes showing direction (and heat glow if hot!)
-      ctx.strokeStyle = cell.temp >= 80 ? '#fef08a' : sub.glow;
-      ctx.globalAlpha = 0.7;
-      ctx.lineWidth = Math.max(1.5, iw * 0.35);
-      ctx.setLineDash([4, 7]);
-      const flowDir = (cell.flowX + cell.flowY) >= 0 ? -1 : 1;
-      ctx.lineDashOffset = flowDir * sim.time * 36;
-      this._tracePipeArms(ctx, cx, cy, cs, up, dn || isFaucet, lt, rt);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.globalAlpha = 1;
-    }
-
-    // Faucet brass spout lip
-    if (isFaucet) {
-      ctx.fillStyle = th.copperHi;
-      ctx.fillRect(cx - pw * 0.55, y + cs - 5, pw * 1.1, 5);
-    }
-
-    // Valve hand-wheel / Relief cap overlay
-    if (cell.type === 'valve') {
-      const vCol = cell.valveMode === 'shut' ? '#f43f5e' : (cell.valveMode === 'relief' ? '#facc15' : (cell.valveMode === 'half' ? '#fb923c' : '#34d399'));
-      ctx.fillStyle = th.labelBg;
-      ctx.strokeStyle = vCol;
-      ctx.lineWidth = 2.4;
-      ctx.beginPath(); ctx.arc(cx, cy, cs * 0.24, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(cx - cs * 0.16, cy); ctx.lineTo(cx + cs * 0.16, cy);
-      ctx.moveTo(cx, cy - cs * 0.16); ctx.lineTo(cx, cy + cs * 0.16);
-      ctx.stroke();
-      ctx.fillStyle = vCol;
-      ctx.font = `800 ${Math.max(8, Math.round(cs * 0.18))}px ui-monospace, monospace`;
-      ctx.textAlign = 'center';
-      ctx.fillText(cell.valveMode === 'relief' ? 'REL' : (cell.valveMode === 'shut' ? 'OFF' : (cell.valveMode === 'half' ? '50%' : 'ON')), cx, y + cs - 3);
     }
     ctx.restore();
   }
@@ -369,8 +530,8 @@ export class BoilerRenderer {
   }
 
   _drawMachineCell(ctx, sim, cell, cs, th) {
-    const rattleX = cell.rattle > 0 ? (Math.random() - 0.5) * cell.rattle * 4.5 : 0;
-    const rattleY = cell.rattle > 0 ? (Math.random() - 0.5) * cell.rattle * 3.5 : 0;
+    const rattleX = cell.rattle > 0 ? (Math.random() - 0.5) * cell.rattle * 5.0 : 0;
+    const rattleY = cell.rattle > 0 ? (Math.random() - 0.5) * cell.rattle * 4.0 : 0;
     const x = cell.col * cs + rattleX;
     const y = cell.row * cs + rattleY;
     const cx = x + cs / 2;
@@ -384,7 +545,6 @@ export class BoilerRenderer {
       ctx.strokeStyle = th.pipeStroke;
       ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.roundRect(x + 2, y + 2, cs - 4, cs - 4, 4); ctx.fill(); ctx.stroke();
-      // Technical diagonal cross-hatch
       ctx.strokeStyle = th.wallHatch;
       ctx.lineWidth = 1.3;
       ctx.beginPath();
@@ -393,41 +553,55 @@ export class BoilerRenderer {
       ctx.moveTo(x + cs * 0.55, y + cs - 5); ctx.lineTo(x + cs - 5, y + cs * 0.55);
       ctx.stroke();
     } else if (cell.type === 'burner') {
-      // Steel firebox grate + coal bed + flickering fire tongues!
-      ctx.fillStyle = '#1e293b';
-      ctx.strokeStyle = cell.coalTimer > 0 ? '#facc15' : '#fb923c';
-      ctx.lineWidth = 2;
+      const isBackdraft = cell.backdraft > 0;
+      ctx.fillStyle = isBackdraft ? '#7f1d1d' : '#1e293b';
+      ctx.strokeStyle = isBackdraft ? '#ffffff' : (cell.coalTimer > 0 ? '#facc15' : '#fb923c');
+      ctx.lineWidth = isBackdraft ? 2.8 : 2;
       ctx.beginPath(); ctx.roundRect(x + pad, y + cs * 0.56, cs - pad * 2, cs * 0.38, 5); ctx.fill(); ctx.stroke();
 
-      // Glowing coals when coal-boosted
       if (cell.coalTimer > 0) {
-        ctx.fillStyle = '#f97316';
+        ctx.fillStyle = isBackdraft ? '#fef08a' : '#f97316';
         for (let k = 0; k < 4; k++) {
-          ctx.beginPath(); ctx.arc(x + cs * (0.24 + k * 0.17), y + cs * 0.57, cs * 0.09, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(x + cs * (0.24 + k * 0.17), y + cs * 0.57, cs * 0.095, 0, Math.PI * 2); ctx.fill();
         }
       }
 
       if (cell.extinguished <= 0) {
-        const amp = (sim.running ? 1.0 : 0.45) * cell.throttle * (cell.coalTimer > 0 ? 1.35 : 1.0);
-        const tongues = 4;
+        // Rising heat shimmer waves above lit fire!
+        if (sim.running) {
+          ctx.strokeStyle = isBackdraft ? 'rgba(254, 240, 138, 0.35)' : 'rgba(251, 146, 60, 0.22)';
+          ctx.lineWidth = 1.4;
+          for (let w = 0; w < 2; w++) {
+            const wx = x + cs * (0.34 + w * 0.32);
+            ctx.beginPath();
+            for (let dy = 0; dy < cs * 0.8; dy += 6) {
+              const ox = Math.sin(sim.time * 12 + dy * 0.2 + w * 2) * 3;
+              if (dy === 0) ctx.moveTo(wx + ox, y + cs * 0.2 - dy);
+              else ctx.lineTo(wx + ox, y + cs * 0.2 - dy);
+            }
+            ctx.stroke();
+          }
+        }
+
+        const amp = (sim.running ? 1.0 : 0.45) * cell.throttle * (isBackdraft ? 3.2 : (cell.coalTimer > 0 ? 1.45 : 1.0));
+        const tongues = isBackdraft ? 5 : 4;
         for (let i = 0; i < tongues; i++) {
-          const fx = x + cs * (0.22 + i * 0.19);
-          const flick = Math.sin(sim.time * 16 + i * 2.1 + cell.col) * cs * 0.08;
-          const fh = Math.min(cs * 0.58, cs * (0.28 + 0.14 * amp) + flick);
-          // Outer orange flame
-          ctx.fillStyle = cell.coalTimer > 0 ? '#f43f5e' : '#f97316';
+          const fx = x + cs * (0.18 + (i / (tongues - 1)) * 0.64);
+          const flick = Math.sin(sim.time * (isBackdraft ? 28 : 16) + i * 2.1 + cell.col) * cs * (isBackdraft ? 0.15 : 0.08);
+          const maxH = isBackdraft ? cs * 2.4 : cs * 0.66;
+          const fh = Math.min(maxH, cs * (0.28 + 0.18 * amp) + flick);
+          ctx.fillStyle = isBackdraft ? '#fb923c' : (cell.coalTimer > 0 ? '#f43f5e' : '#f97316');
           ctx.beginPath();
-          ctx.moveTo(fx - cs * 0.11, y + cs * 0.58);
+          ctx.moveTo(fx - cs * 0.12, y + cs * 0.58);
           ctx.quadraticCurveTo(fx - cs * 0.04, y + cs * 0.58 - fh * 0.7, fx + flick * 0.4, y + cs * 0.58 - fh);
-          ctx.quadraticCurveTo(fx + cs * 0.06, y + cs * 0.58 - fh * 0.65, fx + cs * 0.11, y + cs * 0.58);
+          ctx.quadraticCurveTo(fx + cs * 0.06, y + cs * 0.58 - fh * 0.65, fx + cs * 0.12, y + cs * 0.58);
           ctx.closePath();
           ctx.fill();
-          // Bright inner yellow/white core
-          ctx.fillStyle = cell.coalTimer > 0 ? '#ffffff' : '#fef08a';
+          ctx.fillStyle = isBackdraft || cell.coalTimer > 0 ? '#ffffff' : '#fef08a';
           ctx.beginPath();
-          ctx.moveTo(fx - cs * 0.055, y + cs * 0.58);
-          ctx.lineTo(fx + flick * 0.2, y + cs * 0.58 - fh * 0.58);
-          ctx.lineTo(fx + cs * 0.055, y + cs * 0.58);
+          ctx.moveTo(fx - cs * 0.06, y + cs * 0.58);
+          ctx.lineTo(fx + flick * 0.2, y + cs * 0.58 - fh * 0.62);
+          ctx.lineTo(fx + cs * 0.06, y + cs * 0.58);
           ctx.closePath();
           ctx.fill();
         }
@@ -437,61 +611,64 @@ export class BoilerRenderer {
         ctx.textAlign = 'center';
         ctx.fillText('DOUSED', cx, y + cs * 0.42);
       }
-      ctx.fillStyle = '#fed7aa';
+      ctx.fillStyle = isBackdraft ? '#ffffff' : '#fed7aa';
       ctx.font = `800 ${Math.max(8, Math.round(cs * 0.18))}px ui-monospace, monospace`;
       ctx.textAlign = 'center';
-      ctx.fillText(cell.coalTimer > 0 ? 'COAL++' : (cell.throttle > 1.2 ? 'HI' : (cell.throttle > 0.8 ? 'MED' : 'LOW')), cx, y + cs * 0.83);
+      ctx.fillText(isBackdraft ? 'FLARE!!' : (cell.coalTimer > 0 ? 'COAL++' : (cell.throttle > 1.2 ? 'HI' : (cell.throttle > 0.8 ? 'MED' : 'LOW'))), cx, y + cs * 0.83);
     } else if (cell.type === 'boiler') {
-      // Riveted cutaway copper pressure boiler with live fluid + temp + pressure gauge!
+      // Failure #1 visual: Copper boiler swells visibly when overpressured!
+      const swell = cell.pressure > 3.0 ? (cell.pressure - 3.0) * 2.2 : 0;
+      const bx = x + pad - swell;
+      const by = y + pad - swell;
+      const bw = cs - pad * 2 + swell * 2;
+      const bh = cs - pad * 2 + swell * 2;
+
       ctx.fillStyle = th.glass;
       ctx.strokeStyle = cell.pressure > 3.2 ? '#f43f5e' : th.copperHi;
-      ctx.lineWidth = 2.8;
-      ctx.beginPath(); ctx.roundRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2, cs * 0.2); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = cell.pressure > 3.2 ? 3.5 : 2.8;
+      ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, cs * 0.22); ctx.fill(); ctx.stroke();
 
-      // Liquid level inside cutaway boiler
-      if (cell.fluid && cell.amount > 0.02) {
+      if (cell.fluid && cell.amount > 0.01) {
         const sub = SUBSTANCES[cell.fluid] || SUBSTANCES.water;
-        const fillH = Math.min(1, cell.amount / cell.cap) * (cs - pad * 2.6);
+        const fillH = Math.min(1, cell.amount / cell.cap) * (bh - 4);
         ctx.save();
-        ctx.beginPath(); ctx.roundRect(x + pad + 2, y + pad + 2, cs - pad * 2 - 4, cs - pad * 2 - 4, cs * 0.16); ctx.clip();
+        ctx.beginPath(); ctx.roundRect(bx + 2, by + 2, bw - 4, bh - 4, cs * 0.16); ctx.clip();
         ctx.fillStyle = sub.color;
-        ctx.globalAlpha = 0.82;
-        ctx.fillRect(x + pad, y + cs - pad - fillH, cs - pad * 2, fillH);
+        ctx.globalAlpha = 0.85;
+        ctx.fillRect(bx, by + bh - fillH, bw, fillH);
         ctx.restore();
       }
 
-      // Rivet dots on corners
-      ctx.fillStyle = th.copperHi;
-      for (const [rx, ry] of [[x + pad + 4, y + pad + 4], [x + cs - pad - 4, y + pad + 4], [x + pad + 4, y + cs - pad - 4], [x + cs - pad - 4, y + cs - pad - 4]]) {
-        ctx.beginPath(); ctx.arc(rx, ry, 1.8, 0, Math.PI * 2); ctx.fill();
+      // Rivets glow molten orange near blowout!
+      ctx.fillStyle = cell.pressure > 3.2 ? '#fef08a' : th.copperHi;
+      for (const [rx, ry] of [[bx + 4, by + 4], [bx + bw - 4, by + 4], [bx + 4, by + bh - 4], [bx + bw - 4, by + bh - 4]]) {
+        ctx.beginPath(); ctx.arc(rx, ry, 2, 0, Math.PI * 2); ctx.fill();
       }
 
-      // Mini analog pressure dial top-right
-      const gx = x + cs - pad - cs * 0.18;
-      const gy = y + pad + cs * 0.18;
-      const gr = cs * 0.14;
+      // Analog pressure gauge top-right
+      const gx = bx + bw - cs * 0.18;
+      const gy = by + cs * 0.18;
+      const gr = cs * 0.15;
       ctx.fillStyle = '#0f172a';
       ctx.strokeStyle = cell.pressure > 3.2 ? '#f43f5e' : '#e2e8f0';
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.arc(gx, gy, gr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      const needleAng = -Math.PI * 0.8 + Math.min(1, cell.pressure / 4.4) * Math.PI * 1.6;
+      const needleAng = -Math.PI * 0.8 + Math.min(1.05, cell.pressure / 4.4) * Math.PI * 1.6;
       ctx.strokeStyle = cell.pressure > 3.2 ? '#f43f5e' : '#facc15';
-      ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + Math.cos(needleAng) * gr * 0.8, gy + Math.sin(needleAng) * gr * 0.8); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + Math.cos(needleAng) * gr * 0.82, gy + Math.sin(needleAng) * gr * 0.82); ctx.stroke();
 
-      // Temperature badge
       ctx.fillStyle = th.labelBg;
-      ctx.beginPath(); ctx.roundRect(x + pad + 3, y + cs - pad - 15, cs * 0.56, 13, 3); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(bx + 3, by + bh - 15, cs * 0.56, 13, 3); ctx.fill();
       ctx.fillStyle = cell.temp >= 95 ? '#fb7185' : '#fef08a';
       ctx.font = `800 ${Math.max(8, Math.round(cs * 0.2))}px ui-monospace, monospace`;
       ctx.textAlign = 'left';
-      ctx.fillText(`${Math.round(cell.temp)}°`, x + pad + 6, y + cs - pad - 5);
+      ctx.fillText(`${Math.round(cell.temp)}°`, bx + 6, by + bh - 5);
     } else if (cell.type === 'condenser') {
-      // Cutaway frosty serpentine cooling coil!
       ctx.fillStyle = th.glass;
-      ctx.strokeStyle = '#22d3ee';
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = cell.frozen > 0.45 ? '#ffffff' : '#22d3ee';
+      ctx.lineWidth = 2.4;
       ctx.beginPath(); ctx.roundRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2, 7); ctx.fill(); ctx.stroke();
-      // Serpentine cooling coil lines
+
       ctx.strokeStyle = cell.fluid ? (SUBSTANCES[cell.fluid]?.glow || '#67e8f9') : '#38bdf8';
       ctx.lineWidth = 2.6;
       ctx.lineCap = 'round';
@@ -502,44 +679,56 @@ export class BoilerRenderer {
       ctx.lineTo(x + cs * 0.76, y + cs * 0.66);
       ctx.lineTo(x + cs * 0.24, y + cs * 0.78);
       ctx.stroke();
+
+      if (cell.frozen > 0.45) {
+        this._drawIceOverlay(ctx, cx, cy, cs * 0.36);
+      }
+      if (cell.crack > 0.15) {
+        this._drawCrackOverlay(ctx, cx, cy, cs * 0.32, cell.crack, false);
+      }
       ctx.fillStyle = '#bae6fd';
       ctx.font = `800 ${Math.max(8, Math.round(cs * 0.2))}px ui-monospace, monospace`;
       ctx.textAlign = 'center';
       ctx.fillText('❄', x + cs - pad - 7, y + pad + 11);
     } else if (cell.type === 'pump') {
-      // Impeller housing + rotating brass blades + bold direction arrow!
+      // Visible fluid tint inside cutaway pump chamber!
       ctx.fillStyle = th.pipeShell;
       ctx.strokeStyle = sim.mechPower > 0.2 ? '#e879f9' : '#38bdf8';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath(); ctx.arc(cx, cy, cs * 0.38, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.arc(cx, cy, cs * 0.39, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-      // Spinning impeller
+      if (cell.fluid && cell.amount > 0.004) {
+        const sub = SUBSTANCES[cell.fluid] || SUBSTANCES.water;
+        ctx.fillStyle = sub.color;
+        ctx.globalAlpha = 0.58;
+        ctx.beginPath(); ctx.arc(cx, cy, cs * 0.33, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+
       ctx.save();
       ctx.translate(cx, cy);
-      ctx.rotate(sim.running ? sim.time * (5 + sim.mechPower * 6) : 0);
-      ctx.strokeStyle = '#7dd3fc';
-      ctx.lineWidth = 2.4;
+      ctx.rotate(sim.running ? sim.time * (6 + sim.mechPower * 7) : 0);
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 2.6;
       for (let k = 0; k < 4; k++) {
         const a = (Math.PI * k) / 2;
-        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * cs * 0.24, Math.sin(a) * cs * 0.24); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * cs * 0.25, Math.sin(a) * cs * 0.25); ctx.stroke();
       }
       ctx.restore();
 
-      // Direction arrow badge
       const ang = cell.dir * (Math.PI / 2);
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(ang);
       ctx.fillStyle = '#facc15';
       ctx.beginPath();
-      ctx.moveTo(cs * 0.38, 0);
-      ctx.lineTo(cs * 0.14, -cs * 0.16);
-      ctx.lineTo(cs * 0.14, cs * 0.16);
+      ctx.moveTo(cs * 0.4, 0);
+      ctx.lineTo(cs * 0.14, -cs * 0.17);
+      ctx.lineTo(cs * 0.14, cs * 0.17);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
     } else if (cell.type === 'vat' || cell.type === 'mixer') {
-      // Open-top cutaway glass tank with sloshing liquid + spinning paddle (for mixer)!
       const topY = y + cs * 0.14;
       const botY = y + cs - pad;
       const w = cs - pad * 2;
@@ -548,28 +737,41 @@ export class BoilerRenderer {
       ctx.fillStyle = th.glass;
       ctx.beginPath(); ctx.roundRect(x + pad, topY, w, h, [2, 2, 8, 8]); ctx.fill();
 
-      // Sloshing liquid fill
-      if (cell.fluid && cell.amount > 0.02) {
+      if (cell.fluid && cell.amount > 0.01) {
         const sub = SUBSTANCES[cell.fluid] || SUBSTANCES.water;
-        const fillH = Math.min(0.92, Math.max(0.14, cell.amount / cell.cap)) * h;
+        const fillH = Math.min(0.96, Math.max(0.14, cell.amount / cell.cap)) * h;
         const surfY = botY - fillH;
         ctx.save();
         ctx.beginPath(); ctx.roundRect(x + pad + 1.5, topY, w - 3, h - 1.5, [0, 0, 7, 7]); ctx.clip();
         ctx.fillStyle = sub.color;
-        ctx.globalAlpha = 0.85;
+        ctx.globalAlpha = 0.88;
         ctx.beginPath();
         ctx.moveTo(x + pad, botY);
         for (let sx = 0; sx <= w; sx += 4) {
-          const wave = Math.sin(sim.time * (cell.type === 'mixer' ? 9 : 4) + sx * 0.25 + cell.col) * (cell.type === 'mixer' ? 2.6 : 1.4);
+          const wave = Math.sin(sim.time * (cell.type === 'mixer' ? 9 : 4) + sx * 0.25 + cell.col) * (cell.type === 'mixer' ? 2.8 : 1.5);
           ctx.lineTo(x + pad + sx, surfY + wave);
         }
         ctx.lineTo(x + pad + w, botY);
         ctx.closePath();
         ctx.fill();
         ctx.restore();
+
+        // Failure #4 Visual: Twin cascading waterfalls pouring over both glass rims!
+        if (cell.overflow > 0.1) {
+          ctx.strokeStyle = sub.color;
+          ctx.lineWidth = 4;
+          ctx.globalAlpha = 0.85 * Math.min(1, cell.overflow);
+          ctx.setLineDash([5, 5]);
+          ctx.lineDashOffset = -sim.time * 42;
+          ctx.beginPath();
+          ctx.moveTo(x + pad, topY + 2); ctx.quadraticCurveTo(x - 4, topY + 6, x - 3, botY + 8);
+          ctx.moveTo(x + cs - pad, topY + 2); ctx.quadraticCurveTo(x + cs + 4, topY + 6, x + cs + 3, botY + 8);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 1;
+        }
       }
 
-      // Visible submerged solids waiting to dissolve
       for (let i = 0; i < Math.min(3, cell.solids.length); i++) {
         const sk = SOLIDS[cell.solids[i]] || SOLIDS.sugar;
         ctx.fillStyle = sk.color;
@@ -581,9 +783,8 @@ export class BoilerRenderer {
         ctx.strokeRect(sx - 3.5, sy - 3.5, 7, 7);
       }
 
-      // Mixer shaft & rotating agitator paddles!
       if (cell.type === 'mixer') {
-        ctx.strokeStyle = '#34d399';
+        ctx.strokeStyle = cell.fluid === 'tar' ? '#fb923c' : '#34d399';
         ctx.lineWidth = 2.2;
         ctx.beginPath(); ctx.moveTo(cx, topY - 2); ctx.lineTo(cx, botY - cs * 0.16); ctx.stroke();
         const bladeW = Math.cos(cell.mixPhase) * cs * 0.26;
@@ -594,7 +795,6 @@ export class BoilerRenderer {
         ctx.stroke();
       }
 
-      // Open-top cutaway U-shaped beaker wall (no top wall so solids & pours visibly fall in!)
       ctx.strokeStyle = cell.type === 'mixer' ? '#34d399' : th.glassStroke;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
@@ -615,7 +815,6 @@ export class BoilerRenderer {
         ctx.fillText(`${Math.round(cell.temp)}°`, cx, topY + 10);
       }
     } else if (cell.type === 'belt') {
-      // Lopende band (Conveyor Belt) with spinning rollers + animated rubber cleats!
       const by = y + cs * 0.42;
       const bh = cs * 0.26;
       const dirX = cell.dir === 0 ? 1 : -1;
@@ -625,11 +824,10 @@ export class BoilerRenderer {
       ctx.lineWidth = 2;
       ctx.beginPath(); ctx.roundRect(x + 1, by, cs - 2, bh, bh / 2); ctx.fill(); ctx.stroke();
 
-      // Scrolling belt cleats
       ctx.save();
       ctx.beginPath(); ctx.roundRect(x + 2, by, cs - 4, bh, bh / 2); ctx.clip();
       const step = cs * 0.24;
-      const off = ((sim.running ? sim.time * (28 + sim.mechPower * 18) * dirX : 0) % step + step) % step;
+      const off = ((sim.running ? sim.time * (30 + sim.mechPower * 20) * dirX : 0) % step + step) % step;
       ctx.strokeStyle = '#facc15';
       ctx.lineWidth = 2;
       for (let gx = x - step + off; gx <= x + cs + step; gx += step) {
@@ -637,27 +835,26 @@ export class BoilerRenderer {
       }
       ctx.restore();
 
-      // End rollers
       for (const rx of [x + bh * 0.55, x + cs - bh * 0.55]) {
         ctx.fillStyle = '#94a3b8';
         ctx.beginPath(); ctx.arc(rx, by + bh / 2, bh * 0.34, 0, Math.PI * 2); ctx.fill();
       }
-      // Subtle direction chevron below belt
       ctx.fillStyle = '#facc15';
       ctx.font = `900 ${Math.max(9, Math.round(cs * 0.22))}px ui-monospace, monospace`;
       ctx.textAlign = 'center';
       ctx.fillText(dirX > 0 ? '→' : '←', cx, by + bh + cs * 0.22);
     } else if (cell.type === 'turbine') {
-      // Cutaway Steam Turbine Wheel!
-      ctx.fillStyle = th.pipeShell;
-      ctx.strokeStyle = cell.rpm > 0.2 ? '#e879f9' : '#a855f7';
-      ctx.lineWidth = 2.6;
+      const over = cell.rpm > 1.02;
+      const tripped = cell.tripTimer > 0;
+      ctx.fillStyle = tripped ? '#3b0764' : th.pipeShell;
+      ctx.strokeStyle = tripped ? '#f43f5e' : (over ? '#ffffff' : (cell.rpm > 0.2 ? '#e879f9' : '#a855f7'));
+      ctx.lineWidth = over ? 3.4 : 2.6;
       ctx.beginPath(); ctx.arc(cx, cy, cs * 0.41, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
       ctx.save();
       ctx.translate(cx, cy);
-      ctx.rotate(sim.time * (1.2 + cell.rpm * 16));
-      ctx.strokeStyle = cell.rpm > 0.2 ? '#f0abfc' : '#c084fc';
+      ctx.rotate(sim.time * (1.2 + cell.rpm * 20));
+      ctx.strokeStyle = tripped ? '#fb7185' : (over ? '#fef08a' : (cell.rpm > 0.2 ? '#f0abfc' : '#c084fc'));
       ctx.lineWidth = 2.6;
       for (let k = 0; k < 6; k++) {
         const a = (Math.PI * 2 * k) / 6;
@@ -667,10 +864,10 @@ export class BoilerRenderer {
       ctx.beginPath(); ctx.arc(0, 0, cs * 0.09, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
 
-      ctx.fillStyle = '#f0abfc';
+      ctx.fillStyle = tripped ? '#fb7185' : (over ? '#fef08a' : '#f0abfc');
       ctx.font = `800 ${Math.max(8, Math.round(cs * 0.18))}px ui-monospace, monospace`;
       ctx.textAlign = 'center';
-      ctx.fillText(`${Math.round(cell.rpm * 100)}%⚡`, cx, y + cs - 2);
+      ctx.fillText(tripped ? 'TRIP!' : `${Math.round(cell.rpm * 100)}%⚡`, cx, y + cs - 2);
     } else if (cell.type === 'source') {
       const sub = SUBSTANCES[cell.sourceFluid] || SUBSTANCES.water;
       ctx.fillStyle = '#0f172a';
@@ -678,7 +875,7 @@ export class BoilerRenderer {
       ctx.lineWidth = 2.6;
       ctx.beginPath(); ctx.roundRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2, 8); ctx.fill(); ctx.stroke();
       ctx.fillStyle = sub.color;
-      ctx.beginPath(); ctx.arc(cx, cy - cs * 0.06, cs * 0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(cx, cy - cs * 0.06, cs * 0.2 + (sim.running ? Math.sin(sim.time * 6) * 1.2 : 0), 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#ffffff';
       ctx.font = `900 ${Math.max(7.5, Math.round(cs * 0.17))}px ui-monospace, monospace`;
       ctx.textAlign = 'center';
@@ -688,15 +885,13 @@ export class BoilerRenderer {
       ctx.fillStyle = '#1e293b';
       ctx.strokeStyle = sol.accent;
       ctx.lineWidth = 2.4;
-      // Funnel chute silhouette
       ctx.beginPath();
       ctx.moveTo(x + pad, y + pad);
       ctx.lineTo(x + cs - pad, y + pad);
       ctx.lineTo(x + cs * 0.68, y + cs - pad);
       ctx.lineTo(x + cs * 0.32, y + cs - pad);
       ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+      ctx.fill(); ctx.stroke();
       ctx.fillStyle = sol.color;
       ctx.fillRect(cx - cs * 0.11, cy - cs * 0.15, cs * 0.22, cs * 0.22);
       ctx.fillStyle = sol.accent;
@@ -714,16 +909,14 @@ export class BoilerRenderer {
       ctx.lineWidth = 2.8;
       ctx.beginPath(); ctx.roundRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2, 8); ctx.fill(); ctx.stroke();
 
-      // Fill meter inside receiving tank
       const fh = (cs - pad * 2 - 4) * pct;
       if (fh > 1) {
         ctx.fillStyle = col;
-        ctx.globalAlpha = 0.72;
+        ctx.globalAlpha = 0.74;
         ctx.fillRect(x + pad + 2, y + cs - pad - 2 - fh, cs - pad * 2 - 4, fh);
         ctx.globalAlpha = 1;
       }
 
-      // Target readout
       ctx.fillStyle = th.labelBg;
       ctx.beginPath(); ctx.roundRect(x + pad + 2, y + pad + 2, cs - pad * 2 - 4, cs * 0.42, 4); ctx.fill();
       ctx.fillStyle = '#ffffff';
@@ -731,7 +924,6 @@ export class BoilerRenderer {
       ctx.textAlign = 'center';
       ctx.fillText(`${Math.floor(cell.delivered)}/${cell.targetAmount}`, cx, y + pad + cs * 0.23);
 
-      // Temperature / recipe tag below
       const tag = cell.minTemp != null && cell.maxTemp != null
         ? `${cell.minTemp}-${cell.maxTemp}°`
         : (cell.minTemp != null ? `≥${cell.minTemp}°` : (cell.maxTemp != null ? `≤${cell.maxTemp}°` : (cell.label || 'GOAL')));
@@ -759,7 +951,7 @@ export class BoilerRenderer {
     const def = SOLIDS[s.kind] || SOLIDS.sugar;
     const px = s.x * cs;
     const py = s.y * cs;
-    const sz = cs * 0.14;
+    const sz = cs * 0.145;
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(s.rot);

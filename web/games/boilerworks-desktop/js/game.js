@@ -24,6 +24,14 @@ class BoilerworksDesktopLab {
         this._showToast(`✨ Discovered Recipe: ${SUBSTANCES[subId]?.name || subId}!`);
       },
       onBlowout: () => this.audio.playBlowout(),
+      onPipeBurst: () => this.audio.playPipeBurst(),
+      onIceFreeze: () => this.audio.playIceFreeze(),
+      onIceShatter: () => this.audio.playIceShatter(),
+      onElectricZap: () => this.audio.playElectricZap(),
+      onBackdraft: () => this.audio.playBackdraft(),
+      onTarClog: () => this.audio.playTarClog(),
+      onThermalShock: () => this.audio.playThermalShock(),
+      onBeltPop: () => this.audio.playBeltPop(),
       onSplash: () => this.audio.playSplash(),
       onHiss: () => this.audio.playHiss(0.3, 0.22),
       onCoalBoost: () => this.audio.playCoalBoost(),
@@ -392,6 +400,7 @@ class BoilerworksDesktopLab {
     const lv = DESKTOP_LEVELS[idx];
     this.dom.levelSelect.value = String(idx);
     this.sim.loadLevel(lv);
+    this.audio.setRunning(false);
     this.selectedCell = null;
     this.runStartMs = performance.now();
     this.dom.sandboxSpawners.classList.toggle('hidden', !lv.sandbox);
@@ -406,10 +415,12 @@ class BoilerworksDesktopLab {
     if (this.sim.running) {
       this.sim.running = false;
       this.sim.resetDynamicState();
+      this.audio.setRunning(false);
       this.audio.playIgnite(false);
     } else {
       this.sim.resetDynamicState();
       this.sim.running = true;
+      this.audio.setRunning(true);
       this.audio.playIgnite(true);
     }
     this._syncHud();
@@ -475,15 +486,25 @@ class BoilerworksDesktopLab {
     this.dom.inspCoord.textContent = `(${coord.c}, ${coord.r})`;
 
     const subName = cell.fluid ? (SUBSTANCES[cell.fluid]?.name || cell.fluid) : 'Empty';
+    const faultTag = cell.frozen > 0.45 ? '🧊 FROZEN'
+      : cell.burstTimer > 0 ? '💦 BURSTING'
+      : cell.backdraft > 0 ? '🔥 BACKDRAFT'
+      : cell.extinguished > 0 ? '💨 DOUSED'
+      : cell.tripTimer > 0 ? '⚡ TRIPPED'
+      : cell.overflow > 0.1 ? '🌊 OVERFLOW'
+      : cell.fluid === 'tar' ? '🖤 TAR CLOG'
+      : cell.crack > 0.25 ? '⚠️ CRACKED'
+      : 'NOMINAL';
+
     const extra = cell.type === 'burner'
-      ? `<div><span>FLAME</span><strong>${cell.coalTimer > 0 ? 'COAL++' : `${Math.round(cell.throttle * 100)}%`}</strong></div><div><span>STATUS</span><strong>${cell.extinguished > 0 ? 'DOUSED' : 'LIT 🔥'}</strong></div>`
+      ? `<div><span>FLAME</span><strong>${cell.backdraft > 0 ? 'FLARE!!' : (cell.coalTimer > 0 ? 'COAL++' : `${Math.round(cell.throttle * 100)}%`)}</strong></div><div><span>STATUS</span><strong>${faultTag}</strong></div>`
       : cell.type === 'turbine'
-        ? `<div><span>RPM</span><strong>${Math.round(cell.rpm * 100)}%</strong></div><div><span>GRID</span><strong>${Math.round(this.sim.mechPower * 100)}%⚡</strong></div>`
+        ? `<div><span>RPM</span><strong>${Math.round(cell.rpm * 100)}%</strong></div><div><span>STATUS</span><strong>${faultTag}</strong></div>`
         : cell.type === 'hopper'
           ? `<div><span>SOLID</span><strong>${SOLIDS[cell.hopperSolid]?.name || cell.hopperSolid}</strong></div><div><span>RATE</span><strong>${cell.hopperRate.toFixed(1)}s</strong></div>`
           : cell.type === 'drain'
             ? `<div><span>FILLED</span><strong>${cell.delivered.toFixed(1)}/${cell.targetAmount}L</strong></div><div><span>STATE</span><strong>${cell.statusHint || 'WAIT'}</strong></div>`
-            : `<div><span>PRESS</span><strong>${cell.pressure.toFixed(1)} BAR</strong></div><div><span>SOLIDS</span><strong>${cell.solids.length}</strong></div>`;
+            : `<div><span>HEAD</span><strong>${cell.head.toFixed(1)} BAR</strong></div><div><span>STATUS</span><strong>${faultTag}</strong></div>`;
 
     this.dom.inspBody.innerHTML = `
       <div class="insp-grid">
@@ -507,7 +528,7 @@ class BoilerworksDesktopLab {
     this.dom.goalHint.textContent = lv.hint;
     const prog = this.sim.getOverallProgress();
     this.dom.goalFill.style.width = `${Math.round(prog.pct)}%`;
-    this.dom.hudProgress.textContent = this.sim.sandbox ? `${this.sim.discovered.size}/11` : `${Math.round(prog.pct)}%`;
+    this.dom.hudProgress.textContent = this.sim.sandbox ? `${this.sim.discovered.size}/${Object.keys(SUBSTANCES).length}` : `${Math.round(prog.pct)}%`;
     this.dom.btnRun.textContent = this.sim.running ? '⏹ STOP / EDIT [Space]' : '🔥 IGNITE [Space]';
     this.dom.btnRun.classList.toggle('running', this.sim.running);
   }
@@ -565,7 +586,7 @@ class BoilerworksDesktopLab {
     if (this.sim.running) {
       const prog = this.sim.getOverallProgress();
       this.dom.goalFill.style.width = `${Math.round(prog.pct)}%`;
-      this.dom.hudProgress.textContent = this.sim.sandbox ? `${this.sim.discovered.size}/11` : `${Math.round(prog.pct)}%`;
+      this.dom.hudProgress.textContent = this.sim.sandbox ? `${this.sim.discovered.size}/${Object.keys(SUBSTANCES).length}` : `${Math.round(prog.pct)}%`;
       this.dom.hudPower.textContent = `${Math.round(this.sim.mechPower * 100)}%⚡`;
     }
     this._inspAcc += dt;

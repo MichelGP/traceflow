@@ -23,6 +23,14 @@ class BoilerworksPhoneGame {
         this._showToast(`✨ Discovered: ${SUBSTANCES[subId]?.name || subId}!`);
       },
       onBlowout: () => this.audio.playBlowout(),
+      onPipeBurst: () => this.audio.playPipeBurst(),
+      onIceFreeze: () => this.audio.playIceFreeze(),
+      onIceShatter: () => this.audio.playIceShatter(),
+      onElectricZap: () => this.audio.playElectricZap(),
+      onBackdraft: () => this.audio.playBackdraft(),
+      onTarClog: () => this.audio.playTarClog(),
+      onThermalShock: () => this.audio.playThermalShock(),
+      onBeltPop: () => this.audio.playBeltPop(),
       onSplash: () => this.audio.playSplash(),
       onHiss: () => this.audio.playHiss(0.3, 0.22),
       onCoalBoost: () => this.audio.playCoalBoost(),
@@ -275,6 +283,7 @@ class BoilerworksPhoneGame {
     const lv = PHONE_LEVELS[idx];
     this.dom.levelSelect.value = String(idx);
     this.sim.loadLevel(lv);
+    this.audio.setRunning(false);
     this.runStartMs = performance.now();
     this._syncHud();
     if (showNotice) this._showToast(lv.name);
@@ -284,10 +293,12 @@ class BoilerworksPhoneGame {
     if (this.sim.running) {
       this.sim.running = false;
       this.sim.resetDynamicState();
+      this.audio.setRunning(false);
       this.audio.playIgnite(false);
     } else {
       this.sim.resetDynamicState();
       this.sim.running = true;
+      this.audio.setRunning(true);
       this.audio.playIgnite(true);
     }
     this._syncHud();
@@ -345,7 +356,7 @@ class BoilerworksPhoneGame {
     this.dom.goalHint.textContent = lv.hint;
     const prog = this.sim.getOverallProgress();
     this.dom.goalFill.style.width = `${Math.round(prog.pct)}%`;
-    this.dom.goalPct.textContent = this.sim.sandbox ? `${this.sim.discovered.size}/11` : `${Math.round(prog.pct)}%`;
+    this.dom.goalPct.textContent = this.sim.sandbox ? `${this.sim.discovered.size}/${Object.keys(SUBSTANCES).length}` : `${Math.round(prog.pct)}%`;
     this.dom.btnRun.textContent = this.sim.running ? '⏹ EDIT' : '🔥 IGNITE';
     this.dom.btnRun.classList.toggle('running', this.sim.running);
   }
@@ -403,7 +414,7 @@ class BoilerworksPhoneGame {
     if (this.sim.running) {
       const prog = this.sim.getOverallProgress();
       this.dom.goalFill.style.width = `${Math.round(prog.pct)}%`;
-      this.dom.goalPct.textContent = this.sim.sandbox ? `${this.sim.discovered.size}/11` : `${Math.round(prog.pct)}%`;
+      this.dom.goalPct.textContent = this.sim.sandbox ? `${this.sim.discovered.size}/${Object.keys(SUBSTANCES).length}` : `${Math.round(prog.pct)}%`;
     }
     this.renderer.render(this.sim, { hoverCell: this.hoverCell, activeTool: this.activeTool });
     requestAnimationFrame((t) => this._loop(t));
