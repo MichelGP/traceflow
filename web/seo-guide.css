@@ -1,0 +1,123 @@
+/* Shared expandable Game Guide & Related Games cross-link styling for Traceflow Arcade */
+.seo-guide {
+  margin-top: 12px;
+  text-align: left;
+  background: rgba(8, 13, 25, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 10px;
+  padding: 0;
+  color: #cbd5e1;
+  font-size: 12px;
+  line-height: 1.48;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.seo-guide summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 8px 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #7dd3fc;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.seo-guide summary::-webkit-details-marker {
+  display: none;
+}
+
+.seo-guide summary::after {
+  content: '▾';
+  font-size: 12px;
+  color: #94a3b8;
+  transition: transform 0.16s ease;
+}
+
+.seo-guide[open] summary::after {
+  transform: rotate(180deg);
+}
+
+.seo-guide[open] summary {
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.seo-guide-body {
+  padding: 9px 11px 11px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.seo-guide-body h2,
+.seo-guide-body h3 {
+  margin: 8px 0 4px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #f8fafc;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.seo-guide-body h2:first-child,
+.seo-guide-body h3:first-child {
+  margin-top: 0;
+}
+
+.seo-guide-body p {
+  margin: 0 0 7px !important;
+  font-size: 11.5px !important;
+  line-height: 1.48 !important;
+  color: #cbd5e1 !important;
+  text-align: left !important;
+}
+
+.seo-guide-body ul {
+  margin: 0 0 8px;
+  padding-left: 16px;
+}
+
+.seo-guide-body li {
+  margin: 2px 0;
+  font-size: 11.5px;
+  color: #cbd5e1;
+}
+
+.seo-related {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.seo-related a {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  color: #e0f2fe;
+  text-decoration: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.seo-related a:hover {
+  background: rgba(56, 189, 248, 0.24);
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+/* Keep modals safely scrollable on smaller viewports when the guide is expanded */
+.overlay-card,
+.modal-card {
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+}

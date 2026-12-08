@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0e14" />
+  <title>Alloy Ops — Grafana Alloy, NGINX &amp; LGTM Pipeline Simulator | Traceflow Arcade</title>
+  <meta name="description" content="Realistic Grafana Alloy (Prometheus & OpenTelemetry), NGINX ingress, and LGTM (Loki, Grafana, Tempo, Mimir) observability simulator. Fix 413/429/502/504 drops, cardinality bombs, OOMKills, WAL buffering, tail sampling, and retry storms!" />
+  <link rel="canonical" href="https://traceflow.nl/games/alloy-ops/" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/site.webmanifest" />
+  <meta property="og:site_name" content="Traceflow Arcade" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Alloy Ops — Grafana Alloy, NGINX &amp; LGTM Simulator | Traceflow Arcade" />
+  <meta property="og:description" content="Operate a realistic 5-tier observability stack: Collector Alloys, NGINX front proxy, Gateway & Ingesting Alloys, and LGTM (Loki, Grafana, Tempo, Mimir). Fix cardinality bombs, retry storms, WAL buffers & drops!" />
+  <meta property="og:url" content="https://traceflow.nl/games/alloy-ops/" />
+  <meta property="og:image" content="https://traceflow.nl/og-card.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Alloy Ops — Grafana Alloy &amp; LGTM SRE Simulator | Traceflow Arcade" />
+  <meta name="twitter:description" content="Realistic Prometheus/OpenTelemetry Grafana Alloy + NGINX + LGTM observability pipeline simulator." />
+  <meta name="twitter:image" content="https://traceflow.nl/og-card.png" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Alloy Ops","url":"https://traceflow.nl/games/alloy-ops/","description":"Realistic Grafana Alloy (Prometheus and OpenTelemetry), NGINX ingress proxy, and LGTM (Loki, Grafana, Tempo, Mimir) observability pipeline simulator with 7 SRE incidents, Endless On-Call Chaos, and Free Architecture Sandbox.","image":"https://traceflow.nl/og-card.png","genre":"Simulation","playMode":["SinglePlayer"],"applicationCategory":"Game","operatingSystem":"Desktop Web Browser","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@type":"Organization","name":"Traceflow Arcade","url":"https://traceflow.nl/"}}</script>
+  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="/seo-guide.css" />
+</head>
+<body>
+  <div class="ops-shell">
+    <!-- Top Grafana NOC Header -->
+    <header class="ops-header">
+      <div class="hdr-left">
+        <a href="/" class="ctrl-btn back-btn" title="Back to Traceflow Arcade" aria-label="Back to Traceflow Arcade">←</a>
+        <div class="brand-title">
+          <span class="badge-sre">DESKTOP SRE SIMULATOR · LGTM</span>
+          <h1>ALLOY OPS</h1>
+        </div>
+        <select id="scenario-select" class="scenario-select" aria-label="Select SRE Incident"></select>
+      </div>
+
+      <div class="hdr-kpis">
+        <div class="kpi"><span class="lbl">SLO</span><strong id="kpi-slo" class="green">100%</strong></div>
+        <div class="kpi"><span class="lbl">DROP %</span><strong id="kpi-drop" class="cyan">0.0%</strong></div>
+        <div class="kpi"><span class="lbl">SERIES</span><strong id="kpi-series" class="orange">20k</strong></div>
+        <div class="kpi"><span class="lbl">INFRA COST</span><strong id="kpi-cost" class="gold">$240/$340</strong></div>
+        <div class="kpi"><span class="lbl" id="kpi-goal-lbl">STABILITY</span><strong id="kpi-goal" class="purple">0%</strong></div>
+      </div>
+
+      <div class="hdr-actions">
+        <button id="btn-pause" class="ctrl-btn primary" type="button" title="Pause / Resume [Space]">⏸ PAUSE</button>
+        <button id="btn-speed" class="ctrl-btn mono" type="button" title="Toggle 1× / 2× Speed [F]">1×</button>
+        <button id="btn-reset" class="ctrl-btn" type="button" title="Reset Incident [R]">↺</button>
+        <button id="btn-mute" class="ctrl-btn" type="button" title="Mute / Unmute [M]">🔊</button>
+      </div>
+    </header>
+
+    <!-- Main NOC Workspace -->
+    <div class="ops-body">
+      <!-- Left: Incident Brief + Interactive 5-Tier Flow Canvas & Sparklines -->
+      <main class="stage-col">
+        <div class="brief-bar">
+          <span id="brief-sev" class="sev-pill">SEV-2</span>
+          <div class="brief-copy">
+            <strong id="brief-summary">Loading incident…</strong>
+            <span id="brief-hint">Click any node in the pipeline to tune Alloy / NGINX settings.</span>
+          </div>
+          <div class="brief-meter"><div id="brief-fill" class="brief-fill"></div></div>
+        </div>
+
+        <div class="canvas-wrap">
+          <canvas id="ops-canvas"></canvas>
+          <div id="ops-toast" class="toast hidden"></div>
+
+          <!-- Sandbox Manual Chaos Bar (shown only in Sandbox) -->
+          <div id="chaos-bar" class="chaos-bar hidden">
+            <span class="chaos-lbl">CHAOS INJECTOR:</span>
+            <button class="chaos-btn" data-chaos="spike" type="button">⚡ 3× Spike</button>
+            <button class="chaos-btn" data-chaos="cardinality" type="button">💣 Card Bomb</button>
+            <button class="chaos-btn" data-chaos="brownout" type="button">🔥 LGTM 503</button>
+            <button class="chaos-btn" data-chaos="debugFlood" type="button">📜 DEBUG Flood</button>
+            <button class="chaos-btn" data-chaos="traceStorm" type="button">🕸️ Trace Storm</button>
+            <button class="chaos-btn clear" data-chaos="clear" type="button">✓ Clear</button>
+          </div>
+
+          <!-- Title / Incident Resolved / Endless Shift Over Overlay -->
+          <div id="overlay" class="overlay">
+            <div class="overlay-card">
+              <div id="ov-kicker" class="ov-kicker">GRAFANA ALLOY · NGINX · LGTM OBSERVABILITY SIM</div>
+              <h2 id="ov-title">ALLOY OPS</h2>
+              <p id="ov-desc">Operate a live 5-tier telemetry pipeline: <strong>Collector Alloys</strong> → <strong>NGINX Ingress</strong> → <strong>Gateway Alloys</strong> → <strong>Ingesting Alloys</strong> → <strong>Loki · Grafana · Tempo · Mimir</strong>. Fix HTTP 413/429/502/504 drops, cardinality bombs, OOMKills, WAL buffers, tail sampling &amp; retry storms!</p>
+
+              <div class="hotkey-row">
+                <span><b>1–5</b> Select Tier</span>
+                <span><b>C</b> River / nginx.conf</span>
+                <span><b>Space</b> Pause</span>
+                <span><b>F</b> 2× Speed</span>
+              </div>
+
+              <div id="ov-stats" class="ov-stats hidden">
+                <div><span>RATING</span><strong id="stat-stars">★★★</strong></div>
+                <div><span>SCORE</span><strong id="stat-score">0</strong></div>
+                <div><span>SLO</span><strong id="stat-slo">99%</strong></div>
+                <div><span>COST</span><strong id="stat-cost">$260</strong></div>
+              </div>
+
+              <form id="score-form" class="score-form hidden">
+                <input id="score-name" type="text" maxlength="14" placeholder="SRE callsign…" autocomplete="nickname" required />
+                <button type="submit" class="cta-btn small">Save</button>
+              </form>
+
+              <div id="leaderboard-box" class="leaderboard hidden">
+                <div class="lb-head">TOP ON-CALL SREs</div>
+                <ol id="leaderboard-list"></ol>
+              </div>
+
+              <div class="ov-actions">
+                <button id="btn-start" class="cta-btn" type="button">Acknowledge Page →</button>
+                <button id="btn-next" class="cta-btn hidden" type="button">Next Incident →</button>
+                <button id="btn-endless" class="ghost-btn" type="button">Endless On-Call</button>
+                <button id="btn-sandbox" class="ghost-btn" type="button">Free Lab Sandbox</button>
+              </div>
+
+              <details class="seo-guide">
+                <summary>ⓘ Grafana Alloy, NGINX &amp; LGTM Playbook + More Games</summary>
+                <div class="seo-guide-body">
+                  <h2>Realistic Grafana Alloy, NGINX &amp; LGTM Observability Simulator</h2>
+                  <p><strong>Alloy Ops</strong> simulates a real 5-tier Prometheus and OpenTelemetry telemetry pipeline: <strong>Workloads → Collector Alloys → NGINX Front Proxy → Gateway Alloys → Ingesting Alloys → LGTM (Loki, Grafana, Tempo, Mimir)</strong>. Click any node to tune real pipeline parameters and inspect live generated Grafana Alloy River and <code>nginx.conf</code> snippets.</p>
+                  <h3>Real SRE Incident Playbook</h3>
+                  <ul>
+                    <li><strong>413 &amp; 502 Errors at NGINX:</strong> Enable <code>zstd</code>/<code>gzip</code> compression on Collectors, size <code>client_max_body_size</code> above batch MB, and keep <code>upstream keepalive</code> enabled.</li>
+                    <li><strong>Cardinality &amp; Debug Floods:</strong> Drop rogue <code>user_id</code>/<code>request_uuid</code> labels via <code>prometheus.relabel</code> and filter <code>DEBUG</code> logs at the edge before Mimir active series or Loki stream limits reject traffic.</li>
+                    <li><strong>Brownouts, OOMs &amp; Tail Sampling:</strong> Enable <code>memory_limiter</code>, size Ingester WAL buffers with Exponential Backoff + Jitter to prevent Retry Storms, and pair Gateway Tail Sampling with Clustering or NGINX <code>consistent_hash</code> to keep 100% of error traces!</li>
+                  </ul>
+                  <h3>More Desktop &amp; Arcade Games</h3>
+                  <div class="seo-related">
+                    <a href="/games/boilerworks-desktop/">Boilerworks: Blueprint Lab</a>
+                    <a href="/games/neon-bastion-desktop/">Neon Bastion: Overdrive</a>
+                    <a href="/games/orbital-synth/">Orbital Synth</a>
+                    <a href="/games/cyber-chess/">Cyber Chess</a>
+                    <a href="/">All 17 Arcade Games</a>
+                  </div>
+                </div>
+              </details>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- Right Sidebar: Tier Switcher + Live Node Inspector / River Config + Incident Log -->
+      <aside class="ops-sidebar">
+        <div class="tier-tabs" id="tier-tabs" role="tablist" aria-label="Pipeline Tiers">
+          <button class="tier-tab active" data-node="collector" type="button">1·Col</button>
+          <button class="tier-tab" data-node="nginx" type="button">2·NGX</button>
+          <button class="tier-tab" data-node="gateway" type="button">3·GW</button>
+          <button class="tier-tab" data-node="ingester" type="button">4·Ing</button>
+          <button class="tier-tab" data-node="mimir" type="button">5·LGTM</button>
+        </div>
+
+        <section class="inspector-card">
+          <div class="insp-head">
+            <div>
+              <strong id="insp-title">COLLECTOR ALLOY</strong>
+              <span id="insp-sub">alloy-collector · DaemonSet</span>
+            </div>
+            <div class="mode-pills">
+              <button id="tab-tune" class="pill-btn active" type="button">🎛️ Tune</button>
+              <button id="tab-config" class="pill-btn" type="button">📄 Config</button>
+            </div>
+          </div>
+
+          <div id="insp-diag" class="insp-diag hidden"></div>
+          <div id="insp-controls" class="insp-controls"></div>
+          <pre id="insp-config" class="insp-config hidden"></pre>
+        </section>
+
+        <section class="alerts-card">
+          <div class="alerts-head">
+            <span>LIVE ALERTMANAGER FEED</span>
+            <span id="alert-count">0 ACTIVE</span>
+          </div>
+          <ul id="alerts-list" class="alerts-list"></ul>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <script type="module" src="./js/game.js"></script>
+</body>
+</html>

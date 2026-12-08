@@ -1226,6 +1226,10 @@ func newServerWithStores(webFS fs.FS, store *PatchStore, scores *ScoreStore, nam
 
 	fileServer := http.FileServer(http.FS(webFS))
 	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/games" || r.URL.Path == "/games/" {
+			http.Redirect(w, r, "/", http.StatusMovedPermanently)
+			return
+		}
 		w.Header().Set("Cache-Control", "no-cache")
 		fileServer.ServeHTTP(w, r)
 	}))

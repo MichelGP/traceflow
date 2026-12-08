@@ -426,9 +426,9 @@ input {
 /* Desktop Studio & Command Showcase Cards */
 .desktop-grid {
   width: 100%;
-  max-width: 1080px;
+  max-width: 920px;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
 
@@ -966,4 +966,85 @@ input {
 @media (max-width: 420px) {
   .slot-open-lbl { display: none; }
   .scores-btn { padding: 0 10px; font-size: 10px; }
+}
+
+/* Below-the-fold Crawlable Arcade Directory */
+.arcade-directory {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  padding: 28px 16px 40px;
+  border-top: 1px solid var(--border);
+  background: rgba(5, 8, 17, 0.9);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.dir-inner {
+  max-width: 920px;
+  margin: 0 auto;
+}
+.dir-head h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+.dir-head p {
+  margin: 0 0 18px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.dir-sub {
+  margin: 16px 0 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cyan);
+}
+.dir-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+.dir-list li {
+  background: rgba(11, 18, 34, 0.72);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dir-list a {
+  color: #f8fafc;
+  text-decoration: none;
+  font-size: 13.5px;
+}
+.dir-list a:hover {
+  color: var(--cyan);
+  text-decoration: underline;
+}
+.dir-list span {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.dir-links {
+  margin: 20px 0 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+.dir-links a {
+  color: var(--cyan);
+  text-decoration: none;
+}
+.dir-links a:hover {
+  text-decoration: underline;
 }

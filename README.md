@@ -24,6 +24,7 @@ A phone-first, zero-dependency **4x4 browser game arcade** served from a single 
 1. **Orbital Synth** (`/games/orbital-synth/`): Full desktop gravity-driven generative music studio with 5 procedural Web Audio instruments, 8 Harmony Puzzles, saved patch library, keyboard shortcuts, and stereo `.wav` export.
 2. **Neon Bastion: Overdrive** (`/games/neon-bastion-desktop/`): Widescreen desktop command tower defense with fresh procedural dual-front battlefields on every match (`[M]` / `↻ MAP` reroll before Wave 1), 6 heavy weapons (Pulse Flak, Stretch-Locked Plasma Railgun, Valkyrie Homing Rockets, Cluster Grenade Mortar, Autonomous Weaponized Drone Hangar, Cryo Spire), high-intensity sparks & multi-stage explosions, 20 waves + Endless, balanced Auto-Wave, Killstreak Announcer Ladder, and the **☢ Neon Nuke**.
 3. **Boilerworks: Blueprint Lab** (`/games/boilerworks-desktop/`): Widescreen 18×11 engineering contraption studio with 14 multi-stage contracts, live telemetry inspector, Blueprint & Graph Paper themes, blueprint save/load, Recipe Sketchbook, Free Sketch Sandbox, and Top 10 leaderboard.
+4. **Alloy Ops** (`/games/alloy-ops/`): Desktop Grafana Alloy (Prometheus & OpenTelemetry), NGINX ingress proxy, and LGTM (Loki, Grafana, Tempo, Mimir) observability pipeline simulator — fix HTTP `413`/`429`/`502`/`504` drops, high-cardinality label bombs, OOMKills, WAL disk buffering, Gateway tail sampling, and Retry Storms with live generated Alloy River / `nginx.conf` snippets across 7 SRE incidents, Endless On-Call Chaos + Top 10 leaderboard, and Free Lab Sandbox.
 
 ## Persistent Global Scoreboard & Zero-Account Tag Claiming
 
@@ -33,7 +34,7 @@ A phone-first, zero-dependency **4x4 browser game arcade** served from a single 
 
 ## SEO, AI/LLM Discovery & iPhone Home Screen App Icons
 
-- Search & AI indexing files served at root: `/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/llms-full.txt`, plus canonical URLs, Open Graph (`og-card.png`), Twitter Cards, and `WebSite`/`VideoGame` JSON-LD structured data across `/` and all 16 games.
+- Search & AI indexing files served at root: `/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/llms-full.txt`, plus canonical URLs, Open Graph (`og-card.png`), Twitter Cards, and `WebSite`/`VideoGame` JSON-LD structured data across `/` and all 17 games.
 - Branded Traceflow neon icons (`/favicon.svg`, `/favicon.ico`, opaque `180×180` `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png`, and `/site.webmanifest`) for crisp browser tabs and iPhone Home Screen saving.
 
 ## Grafana LGTM Telemetry

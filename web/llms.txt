@@ -1,6 +1,6 @@
 # Traceflow Arcade
 
-> Traceflow Arcade (https://traceflow.nl) is a free, instant-play, ad-free neon browser game arcade built for both phones (iPhone/Android) and desktops. It hosts 16 handcrafted zero-install HTML5/Canvas + Web Audio games, persistent global Top 10 scoreboards, zero-account player tag claiming, and 14-day persistent join-key multiplayer for Cyber Chess and Ship Battle (Space Zeeslag).
+> Traceflow Arcade (https://traceflow.nl) is a free, instant-play, ad-free neon browser game arcade built for both phones (iPhone/Android) and desktops. It hosts 17 handcrafted zero-install HTML5/Canvas + Web Audio games, persistent global Top 10 scoreboards, zero-account player tag claiming, and 14-day persistent join-key multiplayer for Cyber Chess and Ship Battle (Space Zeeslag).
 
 ## Mobile 4x4 Arcade Games (Touch & Gyroscope Optimized)
 
@@ -23,6 +23,7 @@
 - [Orbital Synth](https://traceflow.nl/games/orbital-synth/): Widescreen gravity-driven generative synthesizer studio with 5 procedural Web Audio voices, 8 Harmony Puzzles, saved patches, and stereo WAV export.
 - [Neon Bastion: Overdrive](https://traceflow.nl/games/neon-bastion-desktop/): Zoomed-out 28x16 dual-front desktop tower defense with procedural maps every match, 6 heavy weapons including Stretch-Locked Plasma Railgun, dramatic sparks/explosions, Killstreak Announcer, and localized Neon Nuke.
 - [Boilerworks: Blueprint Lab](https://traceflow.nl/games/boilerworks-desktop/): Widescreen 18x11 cutaway engineering desk with 14 multi-stage contracts, live telemetry inspector, Blueprint & Graph Paper modes, save/load blueprints, and Free Sketch Sandbox.
+- [Alloy Ops](https://traceflow.nl/games/alloy-ops/): Desktop Grafana Alloy (Prometheus & OpenTelemetry), NGINX front proxy, and LGTM (Loki, Grafana, Tempo, Mimir) observability pipeline simulator with live Alloy River / `nginx.conf` generation, 7 SRE incidents, Endless On-Call Chaos, and Free Lab Sandbox.
 
 ## Platform Features & Discovery
 

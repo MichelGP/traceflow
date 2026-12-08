@@ -58,6 +58,7 @@ func TestHealthAndEmbeddedArcadeAssets(t *testing.T) {
 		// 4x4 Arcade + Desktop launcher
 		{"/", "TRACEFLOW ARCADE"},
 		{"/plaza.css", ".desktop-grid"},
+		{"/seo-guide.css", ".seo-guide"},
 		{"/js/games.js", "saucer-zap"},
 		{"/js/player.js", "randomPlayerName"},
 		{"/js/ios-audio.js", "unlockIOSAudio"},
@@ -179,6 +180,25 @@ func TestHealthAndEmbeddedArcadeAssets(t *testing.T) {
 		{"/games/turbo-84/js/road.js", "EndlessRoad"},
 		{"/games/turbo-84/js/audio.js", "TurboAudio"},
 		{"/games/turbo-84/js/game.js", "Turbo84Game"},
+		// Desktop Edition: Alloy Ops
+		{"/games/alloy-ops/", "ALLOY OPS"},
+		{"/games/alloy-ops/styles.css", ".ops-shell"},
+		{"/games/alloy-ops/js/scenarios.js", "SCENARIOS"},
+		{"/games/alloy-ops/js/sim.js", "AlloyPipelineSim"},
+		{"/games/alloy-ops/js/renderer.js", "AlloyOpsRenderer"},
+		{"/games/alloy-ops/js/audio.js", "AlloyAudio"},
+		{"/games/alloy-ops/js/game.js", "AlloyOpsGame"},
+	}
+
+	for _, redirPath := range []string{"/games", "/games/"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, redirPath, nil))
+		if rec.Code != http.StatusMovedPermanently {
+			t.Fatalf("GET %s status = %d, want 301", redirPath, rec.Code)
+		}
+		if loc := rec.Header().Get("Location"); loc != "/" {
+			t.Fatalf("GET %s Location = %q, want /", redirPath, loc)
+		}
 	}
 
 	for _, tc := range staticPaths {

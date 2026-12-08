@@ -94,7 +94,7 @@ function applyView(mode) {
       ? '100% browser · touch arcade'
       : (isDesk
         ? 'widescreen desktop studio & tactical command · switch to 📱 Arcade for phone games'
-        : 'phone-first 4×4 arcade · switch to 🖥️ Desktop for Orbital Synth, Overdrive TD & Boilerworks Lab');
+        : 'phone-first 4×4 arcade · switch to 🖥️ Desktop for Orbital Synth, Overdrive TD, Boilerworks Lab & Alloy Ops');
   }
 }
 
@@ -1648,6 +1648,116 @@ function drawTurbo84Preview(ctx, t) {
   ctx.fillRect(cx + 6, cy + 12, 6, 8 + Math.sin(t * 30) * 3);
 }
 
+function drawAlloyOpsPreview(ctx, t, w = 360, h = 225) {
+  ctx.fillStyle = '#0b0e14';
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle NOC grid
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < w; x += 24) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+  for (let y = 0; y < h; y += 24) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+
+  const cy = h * 0.44;
+  const nodes = [
+    { x: w * 0.12, y: cy, col: '#f97316', lbl: 'COL' },
+    { x: w * 0.34, y: cy, col: '#22c55e', lbl: 'NGX' },
+    { x: w * 0.56, y: cy, col: '#a78bfa', lbl: 'GW' },
+    { x: w * 0.76, y: cy, col: '#38bdf8', lbl: 'ING' },
+  ];
+  const lgtm = [
+    { x: w * 0.91, y: cy - 36, col: '#f97316', lbl: 'M' },
+    { x: w * 0.91, y: cy - 12, col: '#34d399', lbl: 'L' },
+    { x: w * 0.91, y: cy + 12, col: '#a78bfa', lbl: 'T' },
+    { x: w * 0.91, y: cy + 36, col: '#facc15', lbl: 'G' },
+  ];
+
+  // Connecting pipes
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+  ctx.lineWidth = 2.4;
+  for (let i = 0; i < nodes.length - 1; i++) {
+    ctx.beginPath();
+    ctx.moveTo(nodes[i].x + 18, cy);
+    ctx.lineTo(nodes[i + 1].x - 18, cy);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+    ctx.moveTo(nodes[3].x + 18, cy);
+    ctx.lineTo(lgtm[i].x - 13, lgtm[i].y);
+    ctx.stroke();
+  }
+
+  // Animated Metric / Log / Trace packets
+  const sigCols = ['#f97316', '#34d399', '#a78bfa'];
+  for (let i = 0; i < 9; i++) {
+    const u = (t * 0.65 + i * 0.11) % 1;
+    const px = nodes[0].x + u * (nodes[3].x - nodes[0].x);
+    const py = cy + ((i % 3) - 1) * 7;
+    ctx.fillStyle = sigCols[i % 3];
+    ctx.beginPath();
+    ctx.arc(px, py, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (let i = 0; i < 3; i++) {
+    const u = (t * 0.9 + i * 0.33) % 1;
+    const px = nodes[3].x + 16 + u * (lgtm[i].x - 14 - (nodes[3].x + 16));
+    const py = cy + u * (lgtm[i].y - cy);
+    ctx.fillStyle = lgtm[i].col;
+    ctx.beginPath();
+    ctx.arc(px, py, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Main Alloy + NGINX tier boxes
+  ctx.font = '800 9px ui-monospace, monospace';
+  ctx.textAlign = 'center';
+  for (const n of nodes) {
+    ctx.fillStyle = '#131a2a';
+    ctx.strokeStyle = n.col;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(n.x - 18, n.y - 22, 36, 44, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(n.lbl, n.x, n.y + 3);
+  }
+
+  // LGTM mini cards
+  for (const b of lgtm) {
+    ctx.fillStyle = '#131a2a';
+    ctx.strokeStyle = b.col;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(b.x - 12, b.y - 9, 24, 18, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = b.col;
+    ctx.fillText(b.lbl, b.x, b.y + 3);
+  }
+
+  // Bottom Grafana live sparkline strip
+  const sy = h * 0.78;
+  ctx.fillStyle = 'rgba(15, 20, 32, 0.9)';
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(14, sy - 16, w - 28, 36, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  for (let k = 0; k <= 36; k++) {
+    const px = 20 + (k / 36) * (w - 40);
+    const py = sy + 6 - (Math.sin(t * 2.5 + k * 0.35) * 6 + Math.cos(k * 0.2) * 4 + 8);
+    if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+}
+
 function tick(now) {
   const t = now * 0.001;
   drawBg(t);
@@ -1655,6 +1765,7 @@ function tick(now) {
     if (p.type === 'orbital') drawOrbitalPreview(p.ctx, t, p.w, p.h);
     else if (p.type === 'overdrive') drawOverdrivePreview(p.ctx, t, p.w, p.h);
     else if (p.type === 'boilerworks' || p.type === 'boilerworks-desk') drawBoilerworksPreview(p.ctx, t, p.w, p.h);
+    else if (p.type === 'alloyops') drawAlloyOpsPreview(p.ctx, t, p.w, p.h);
     else if (p.type === 'turbo84') drawTurbo84Preview(p.ctx, t);
     else if (p.type === 'breaker') drawBreakerPreview(p.ctx, t);
     else if (p.type === 'bastion') drawBastionPreview(p.ctx, t);

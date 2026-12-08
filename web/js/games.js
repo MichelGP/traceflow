@@ -183,6 +183,17 @@ export const DESKTOP_GAMES = [
     scored: true,
     stagePrefix: 'C',
   },
+  {
+    id: 'alloy-ops',
+    title: 'Alloy Ops',
+    tag: 'DESKTOP SRE · GRAFANA ALLOY & LGTM',
+    desc: 'Realistic 5-tier observability simulator: Collector Alloys → NGINX Ingress → Gateway & Ingesting Alloys → Loki · Grafana · Tempo · Mimir. Fix 413/429/502/504 drops, cardinality bombs, WAL buffers, tail sampling & retry storms.',
+    href: '/games/alloy-ops/',
+    accent: '#f97316',
+    preview: 'alloyops',
+    scored: true,
+    stagePrefix: 'INC ',
+  },
 ];
 
 export const ALL_SCORED_GAMES = [...GAMES, ...DESKTOP_GAMES].filter((g) => g.scored);
