@@ -426,10 +426,14 @@ input {
 /* Desktop Studio & Command Showcase Cards */
 .desktop-grid {
   width: 100%;
-  max-width: 740px;
+  max-width: 1080px;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
+}
+
+@media (max-width: 960px) {
+  .desktop-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 740px; }
 }
 
 .desk-card {

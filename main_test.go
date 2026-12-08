@@ -160,6 +160,19 @@ func TestHealthAndEmbeddedArcadeAssets(t *testing.T) {
 		{"/games/neon-bastion-desktop/js/audio.js", "OverdriveAudio"},
 		{"/games/neon-bastion-desktop/js/waves.js", "STREAK_TIERS"},
 		{"/games/neon-bastion-desktop/js/game.js", "NeonBastionOverdrive"},
+		// Slot 12: Boilerworks (Phone)
+		{"/games/boilerworks/", "BOILERWORKS"},
+		{"/games/boilerworks/styles.css", ".bw-shell"},
+		{"/games/boilerworks/js/audio.js", "BoilerAudio"},
+		{"/games/boilerworks/js/sim.js", "BoilerSim"},
+		{"/games/boilerworks/js/renderer.js", "BoilerRenderer"},
+		{"/games/boilerworks/js/levels.js", "PHONE_LEVELS"},
+		{"/games/boilerworks/js/game.js", "BoilerworksPhoneGame"},
+		// Desktop Edition: Boilerworks: Blueprint Lab
+		{"/games/boilerworks-desktop/", "BOILERWORKS"},
+		{"/games/boilerworks-desktop/styles.css", ".lab-shell"},
+		{"/games/boilerworks-desktop/js/levels.js", "DESKTOP_LEVELS"},
+		{"/games/boilerworks-desktop/js/game.js", "BoilerworksDesktopLab"},
 	}
 
 	for _, tc := range staticPaths {

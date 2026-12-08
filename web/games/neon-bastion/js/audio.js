@@ -62,23 +62,38 @@ export class BastionAudio {
       g.gain.setValueAtTime(0.1, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
     } else if (kind === 'plasma') {
-      // Heavy piercing railgun crack + sub-thump!
+      // Heavy corridor-locked railgun crack + sub-thump + electric snap!
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(980, now);
-      osc.frequency.exponentialRampToValueAtTime(95, now + 0.2);
-      g.gain.setValueAtTime(0.19, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.frequency.setValueAtTime(1140, now);
+      osc.frequency.exponentialRampToValueAtTime(78, now + 0.23);
+      g.gain.setValueAtTime(0.22, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
       const sub = this.ctx.createOscillator();
       const sg = this.ctx.createGain();
       sub.type = 'sine';
-      sub.frequency.setValueAtTime(165, now);
-      sub.frequency.exponentialRampToValueAtTime(42, now + 0.18);
-      sg.gain.setValueAtTime(0.24, now);
-      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      sub.frequency.setValueAtTime(185, now);
+      sub.frequency.exponentialRampToValueAtTime(36, now + 0.22);
+      sg.gain.setValueAtTime(0.3, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
       sub.connect(sg);
       sg.connect(this.bus);
       sub.start(now);
-      sub.stop(now + 0.21);
+      sub.stop(now + 0.24);
+      if (this.noiseBuf) {
+        const cr = this.ctx.createBufferSource();
+        cr.buffer = this.noiseBuf;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(3300, now);
+        const cg = this.ctx.createGain();
+        cg.gain.setValueAtTime(0.18, now);
+        cg.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+        cr.connect(bp);
+        bp.connect(cg);
+        cg.connect(this.bus);
+        cr.start(now);
+        cr.stop(now + 0.14);
+      }
     } else if (kind === 'rocket') {
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(280, now);
@@ -112,16 +127,16 @@ export class BastionAudio {
   }
 
   playExplosion(size = 'med') {
-    const dur = size === 'huge' ? 0.5 : (size === 'med' ? 0.25 : 0.14);
+    const dur = size === 'huge' ? 0.58 : (size === 'med' ? 0.3 : 0.17);
     if (!this._can(dur, size === 'huge')) return;
     const now = this.ctx.currentTime;
 
     const sub = this.ctx.createOscillator();
     const sg = this.ctx.createGain();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(size === 'huge' ? 130 : (size === 'med' ? 155 : 220), now);
-    sub.frequency.exponentialRampToValueAtTime(30, now + dur * 0.85);
-    sg.gain.setValueAtTime(size === 'huge' ? 0.5 : (size === 'med' ? 0.25 : 0.14), now);
+    sub.frequency.setValueAtTime(size === 'huge' ? 138 : (size === 'med' ? 164 : 225), now);
+    sub.frequency.exponentialRampToValueAtTime(26, now + dur * 0.86);
+    sg.gain.setValueAtTime(size === 'huge' ? 0.58 : (size === 'med' ? 0.31 : 0.17), now);
     sg.gain.exponentialRampToValueAtTime(0.001, now + dur);
     sub.connect(sg);
     sg.connect(this.bus);
@@ -133,17 +148,49 @@ export class BastionAudio {
       n.buffer = this.noiseBuf;
       const lp = this.ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(size === 'huge' ? 2100 : 1350, now);
-      lp.frequency.exponentialRampToValueAtTime(160, now + dur);
+      lp.frequency.setValueAtTime(size === 'huge' ? 2500 : 1650, now);
+      lp.frequency.exponentialRampToValueAtTime(150, now + dur);
       const ng = this.ctx.createGain();
-      ng.gain.setValueAtTime(size === 'huge' ? 0.38 : (size === 'med' ? 0.18 : 0.1), now);
+      ng.gain.setValueAtTime(size === 'huge' ? 0.45 : (size === 'med' ? 0.23 : 0.13), now);
       ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
       n.connect(lp);
       lp.connect(ng);
       ng.connect(this.bus);
       n.start(now);
       n.stop(now + dur + 0.02);
+
+      if (size !== 'small') {
+        const sp = this.ctx.createBufferSource();
+        sp.buffer = this.noiseBuf;
+        const hp = this.ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.setValueAtTime(3000, now);
+        const spg = this.ctx.createGain();
+        spg.gain.setValueAtTime(size === 'huge' ? 0.19 : 0.1, now + 0.015);
+        spg.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.8);
+        sp.connect(hp);
+        hp.connect(spg);
+        spg.connect(this.bus);
+        sp.start(now + 0.015);
+        sp.stop(now + dur * 0.82);
+      }
     }
+  }
+
+  playShieldBreak() {
+    if (!this._can(0.18, false)) return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(1700, now);
+    o.frequency.exponentialRampToValueAtTime(250, now + 0.15);
+    g.gain.setValueAtTime(0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    o.connect(g);
+    g.connect(this.bus);
+    o.start(now);
+    o.stop(now + 0.17);
   }
 
   playStreak(tierIndex) {

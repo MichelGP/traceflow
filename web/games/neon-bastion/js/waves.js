@@ -133,13 +133,13 @@ export const TOWER_DEFS = {
     color: '#f43f5e',
     cost: 95,
     upgradeBase: 105,
-    damage: 80, // Slower heavy rail-shot piercing straight through 5-8 critters!
-    range: 196,
-    fireRate: 1.42,
+    damage: 88, // Stretch-locked railgun piercing straight down road lanes!
+    range: 312, // 6 tiles down its locked straightaway
+    fireRate: 1.38,
     splash: 0,
-    pierce: 5,
-    pierceDecay: 0.85,
-    beamWidth: 16,
+    pierce: 7,
+    pierceDecay: 0.88,
+    beamWidth: 20,
   },
   rocket: {
     id: 'rocket',

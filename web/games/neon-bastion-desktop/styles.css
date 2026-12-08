@@ -312,6 +312,33 @@ input { -webkit-user-select: text; user-select: text; }
 }
 .prio-btn.active { border-color: var(--cyan); color: var(--cyan); background: rgba(56, 189, 248, 0.18); }
 
+.insp-lock {
+  margin-bottom: 8px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(244, 63, 94, 0.15);
+  border: 1px solid rgba(244, 63, 94, 0.5);
+  color: #fda4af;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-align: center;
+}
+.plasma-btn {
+  flex: 1;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.85);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 4px;
+  cursor: pointer;
+}
+.plasma-btn.active { border-color: #f43f5e; color: #fda4af; background: rgba(244, 63, 94, 0.22); }
+
 .insp-actions { display: grid; grid-template-columns: 1.4fr 1fr; gap: 6px; }
 .act-btn {
   border-radius: 8px;

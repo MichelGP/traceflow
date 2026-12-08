@@ -88,7 +88,12 @@ Traceflow Arcade is an independent collection of 13 instant-play neon browser ga
 ### 13. Neon Bastion: Overdrive (`/games/neon-bastion-desktop/` — Desktop Edition)
 - **Genre:** Widescreen 28x16 zoomed-out dual-front command tower defense.
 - **Controls:** Mouse + hotkeys (`1–6` weapons, `U` upgrade, `S` sell, `M` reroll map, `Space` next wave, `A` auto-wave, `F` speed `1×/2×/3×`, `N` Neon Nuke).
-- **Highlights:** Fresh procedural dual-front battlefield on every match (Twin Chicanes, Cross-Over Interlock, Spiral Gauntlet), 6 heavy weapons, 7 enemy classes, Killstreak Announcer Ladder, localized ground-zero Neon Nuke, 20 waves + Endless Overdrive.
+- **Highlights:** Fresh procedural dual-front battlefield on every match (Twin Chicanes, Cross-Over Interlock, Spiral Gauntlet), 6 heavy weapons including the placement-locked corridor Plasma Railgun, incandescent sparks & cascading Boss explosions, Killstreak Announcer Ladder, localized ground-zero Neon Nuke, 20 waves + Endless Overdrive.
+
+### 14. Boilerworks (`/games/boilerworks/` — Mobile Slot 12) & Boilerworks: Blueprint Lab (`/games/boilerworks-desktop/` — Desktop Edition)
+- **Genre:** Cutaway technical drawing engineering puzzle & contraption sandbox.
+- **Controls:** Touch drag or mouse drag (`1–0` parts, `X`/right-click erase, `R` rotate/tune, `Space` Ignite, `T` Blueprint / Graph Paper toggle).
+- **Highlights:** Real cutaway physics combining gravity/pumped fluids, temperature, open-flame burners with coal boosts, copper pressure boilers with rising steam & blowouts, cryo condensers, open-top glass vats, spinning paddle mixers, conveyor belts (*lopende banden*) carrying solid chunks, steam turbines, 11 discoverable recipes, 10 mobile contracts / 14 widescreen desktop contracts, and Free Sketch Sandbox.
 
 ## Recommended Queries / Use Cases
 

@@ -94,7 +94,7 @@ function applyView(mode) {
       ? '100% browser · touch arcade'
       : (isDesk
         ? 'widescreen desktop studio & tactical command · switch to 📱 Arcade for phone games'
-        : 'phone-first 4×4 arcade · switch to 🖥️ Desktop for Orbital Synth & Overdrive TD');
+        : 'phone-first 4×4 arcade · switch to 🖥️ Desktop for Orbital Synth, Overdrive TD & Boilerworks Lab');
   }
 }
 
@@ -1452,12 +1452,122 @@ function drawShipBattlePreview(ctx, t) {
   ctx.strokeRect(bx, by, size, size);
 }
 
+function drawBoilerworksPreview(ctx, t, w = 240, h = 240) {
+  // Cyanotype technical drawing background + grid
+  ctx.fillStyle = '#061124';
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = 0; x <= w; x += 20) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
+  for (let y = 0; y <= h; y += 20) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
+  ctx.stroke();
+
+  const sx = w / 240;
+  const sy = h / 240;
+  ctx.save();
+  ctx.scale(sx, sy);
+
+  // Connecting cutaway pipes (boiler -> top steam loop -> condenser -> mixing vat)
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.moveTo(64, 108); ctx.lineTo(64, 48); ctx.lineTo(176, 48); ctx.lineTo(176, 106);
+  ctx.stroke();
+
+  // Animated steam/fluid stream inside pipes
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 5;
+  ctx.setLineDash([7, 7]);
+  ctx.lineDashOffset = -t * 36;
+  ctx.beginPath();
+  ctx.moveTo(64, 108); ctx.lineTo(64, 48); ctx.lineTo(132, 48);
+  ctx.stroke();
+  ctx.strokeStyle = '#67e8f9';
+  ctx.beginPath();
+  ctx.moveTo(132, 48); ctx.lineTo(176, 48); ctx.lineTo(176, 106);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Copper Boiler left
+  ctx.fillStyle = 'rgba(15, 28, 52, 0.85)';
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.roundRect(36, 106, 56, 58, 12); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.78)';
+  ctx.fillRect(40, 132, 48, 28);
+  // Rising bubbles inside boiler
+  for (let i = 0; i < 4; i++) {
+    const by = 156 - ((t * 28 + i * 11) % 36);
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(48 + i * 10, by, 2.5, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  // Flickering Fire underneath Boiler
+  for (let i = 0; i < 4; i++) {
+    const fx = 46 + i * 12;
+    const fh = 18 + Math.sin(t * 14 + i * 1.9) * 5;
+    ctx.fillStyle = '#f97316';
+    ctx.beginPath();
+    ctx.moveTo(fx - 6, 186); ctx.lineTo(fx, 186 - fh); ctx.lineTo(fx + 6, 186);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.moveTo(fx - 3, 186); ctx.lineTo(fx, 186 - fh * 0.6); ctx.lineTo(fx + 3, 186);
+    ctx.closePath(); ctx.fill();
+  }
+
+  // Open-top Mixing Vat right with sloshing emerald/gold brew + spinning paddle
+  ctx.fillStyle = 'rgba(15, 28, 52, 0.78)';
+  ctx.fillRect(146, 114, 60, 62);
+  ctx.fillStyle = 'rgba(251, 191, 36, 0.82)';
+  ctx.beginPath();
+  ctx.moveTo(148, 174);
+  for (let x = 0; x <= 56; x += 6) {
+    ctx.lineTo(148 + x, 138 + Math.sin(t * 7 + x * 0.2) * 3);
+  }
+  ctx.lineTo(204, 174); ctx.closePath(); ctx.fill();
+  // Spinning mixer paddle
+  ctx.strokeStyle = '#34d399';
+  ctx.lineWidth = 2.6;
+  const bw = Math.cos(t * 7) * 16;
+  ctx.beginPath();
+  ctx.moveTo(176, 114); ctx.lineTo(176, 162);
+  ctx.moveTo(176 - bw, 154); ctx.lineTo(176 + bw, 154);
+  ctx.stroke();
+  ctx.strokeStyle = '#34d399';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(146, 114); ctx.lineTo(146, 176); ctx.lineTo(206, 176); ctx.lineTo(206, 114);
+  ctx.stroke();
+
+  // Lopende band (Conveyor Belt) at bottom carrying glowing cubes!
+  ctx.fillStyle = '#1e293b';
+  ctx.strokeStyle = '#eab308';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(24, 196, 192, 16, 8); ctx.fill(); ctx.stroke();
+  const cubeX = 36 + ((t * 48) % 168);
+  ctx.fillStyle = '#fef9c3';
+  ctx.strokeStyle = '#facc15';
+  ctx.fillRect(cubeX, 184, 11, 11);
+  ctx.strokeRect(cubeX, 184, 11, 11);
+  const cubeX2 = 36 + ((t * 48 + 84) % 168);
+  ctx.fillStyle = '#e879f9';
+  ctx.fillRect(cubeX2, 184, 11, 11);
+
+  ctx.restore();
+}
+
 function tick(now) {
   const t = now * 0.001;
   drawBg(t);
   for (const p of previews) {
     if (p.type === 'orbital') drawOrbitalPreview(p.ctx, t, p.w, p.h);
     else if (p.type === 'overdrive') drawOverdrivePreview(p.ctx, t, p.w, p.h);
+    else if (p.type === 'boilerworks' || p.type === 'boilerworks-desk') drawBoilerworksPreview(p.ctx, t, p.w, p.h);
     else if (p.type === 'breaker') drawBreakerPreview(p.ctx, t);
     else if (p.type === 'bastion') drawBastionPreview(p.ctx, t);
     else if (p.type === 'snake') drawSnakePreview(p.ctx, t);

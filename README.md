@@ -2,7 +2,7 @@
 
 A phone-first, zero-dependency **4x4 browser game arcade** served from a single embedded Go binary behind Caddy at [https://traceflow.nl](https://traceflow.nl).
 
-## Mobile 4x4 Arcade (11 / 16 Slots)
+## Mobile 4x4 Arcade (12 / 16 Slots)
 
 1. **Slot 01 - Core Breaker** (`/games/core-breaker/`): Phone-first 360° circular Arkanoid with a one-thumb bottom orbital dial, 8 rotating concentric sectors, 5 radial power-ups, combo synth chimes, and Top 10 leaderboard.
 2. **Slot 02 - Neon Bastion** (`/games/neon-bastion/`): Phone-optimized Overdrive tower defense with fresh procedural portrait maps on every match (`↻` reroll before Wave 1), all 6 Overdrive weapons (Pulse Flak, Helios Laser, Valkyrie Rockets, Cluster Mortar, Drone Hangar, Cryo-EMP Coil), 7 enemy classes, Killstreak Announcer, localized **☢ Neon Nuke**, 20 waves + Endless, and Top 10 leaderboard.
@@ -15,12 +15,14 @@ A phone-first, zero-dependency **4x4 browser game arcade** served from a single 
 9. **Slot 09 - Cyber Chess** (`/games/cyber-chess/`): Pure Classic FIDE chess with custom offscreen-cached neon pieces, 4-tier Alpha-Beta + Quiescence Web Worker AI (`DRONE`–`OVERLORD`) with ranked Win-Streak leaderboard, **14-Day Persistent Live 2P Multiplayer with 6-char Join Key & Lockout-Proof Seat Recovery** (`/api/chess/rooms`, disk-backed, `MY ACTIVE GAMES` 1-tap resume, wake-up sync, `∞ DAYS` + Blitz clocks, Resign/Draw/Rematch), and Local 2P Pass & Play.
 10. **Slot 10 - Neon Pinball** (`/games/neon-pinball/`): *Cyber Grid* v2 fan-layout portrait pinball powered by a 480 Hz sub-stepped physics engine (wide collinear inlanes & cradling, twin sweeping overhead wireform return ramps + combos, Plunger Skill Shot, 3 Core Shields → Exposed Core → 2 Locks → **⚡ 3-Ball Multiball** + Jackpots, upper-right Tri-Core Pop Bumpers, glowing shot arrows, DMD callouts, and Top 10 leaderboard).
 11. **Slot 11 - Ship Battle** (`/games/ship-battle/`): Space-themed Zeeslag (Battleship) with 5 neon starships on a 10×10 radar grid, classic Hit = Bonus Shot rules, smart probability-heatmap Admiral AI + Top 10 leaderboard, and **14-Day Persistent Live 2P Multiplayer with Strict Server-Side Fog-of-War** (`/api/ships/rooms`, 6-char Join Key, 4-layer seat recovery, series score & rematch).
-12. **Slots 12-16**: Open slots ready for future phone games via `web/js/games.js`.
+12. **Slot 12 - Boilerworks** (`/games/boilerworks/`): Living technical drawing contraption puzzle & sandbox — sketch cutaway pipes, open-flame burners, copper boilers, cooling condensers, pumps, vats, paddle mixers, steam turbines, and conveyor belts (*lopende banden*) in Blueprint Neon or Graph Paper mode across 10 portrait contracts + Sandbox + Top 10 leaderboard.
+13. **Slots 13-16**: Open slots ready for future phone games via `web/js/games.js`.
 
 ## Desktop Editions (`🖥️ Desktop` Hub)
 
 1. **Orbital Synth** (`/games/orbital-synth/`): Full desktop gravity-driven generative music studio with 5 procedural Web Audio instruments, 8 Harmony Puzzles, saved patch library, keyboard shortcuts, and stereo `.wav` export.
-2. **Neon Bastion: Overdrive** (`/games/neon-bastion-desktop/`): Widescreen desktop command tower defense with fresh procedural dual-front battlefields on every match (`[M]` / `↻ MAP` reroll before Wave 1), 6 heavy weapons (Pulse Flak, Helios Laser, Valkyrie Homing Rockets, Cluster Grenade Mortar, Autonomous Weaponized Drone Hangar, Cryo-EMP Coil), 20 waves + Endless, balanced Auto-Wave, Killstreak Announcer Ladder, and the **☢ Neon Nuke**.
+2. **Neon Bastion: Overdrive** (`/games/neon-bastion-desktop/`): Widescreen desktop command tower defense with fresh procedural dual-front battlefields on every match (`[M]` / `↻ MAP` reroll before Wave 1), 6 heavy weapons (Pulse Flak, Stretch-Locked Plasma Railgun, Valkyrie Homing Rockets, Cluster Grenade Mortar, Autonomous Weaponized Drone Hangar, Cryo Spire), high-intensity sparks & multi-stage explosions, 20 waves + Endless, balanced Auto-Wave, Killstreak Announcer Ladder, and the **☢ Neon Nuke**.
+3. **Boilerworks: Blueprint Lab** (`/games/boilerworks-desktop/`): Widescreen 18×11 engineering contraption studio with 14 multi-stage contracts, live telemetry inspector, Blueprint & Graph Paper themes, blueprint save/load, Recipe Sketchbook, Free Sketch Sandbox, and Top 10 leaderboard.
 
 ## Persistent Global Scoreboard & Zero-Account Tag Claiming
 

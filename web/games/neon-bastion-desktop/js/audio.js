@@ -63,23 +63,39 @@ export class OverdriveAudio {
       g.gain.setValueAtTime(0.11, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
     } else if (kind === 'plasma') {
-      // Heavy piercing railgun discharge + bass punch!
+      // Heavy corridor-locked railgun discharge + sub-bass punch + crackle snap!
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(1020, now);
-      osc.frequency.exponentialRampToValueAtTime(92, now + 0.21);
-      g.gain.setValueAtTime(0.2, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
+      osc.frequency.setValueAtTime(1180, now);
+      osc.frequency.exponentialRampToValueAtTime(76, now + 0.24);
+      g.gain.setValueAtTime(0.24, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
       const sub = this.ctx.createOscillator();
       const sg = this.ctx.createGain();
       sub.type = 'sine';
-      sub.frequency.setValueAtTime(170, now);
-      sub.frequency.exponentialRampToValueAtTime(40, now + 0.2);
-      sg.gain.setValueAtTime(0.26, now);
-      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+      sub.frequency.setValueAtTime(195, now);
+      sub.frequency.exponentialRampToValueAtTime(34, now + 0.24);
+      sg.gain.setValueAtTime(0.34, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
       sub.connect(sg);
       sg.connect(this.bus);
       sub.start(now);
-      sub.stop(now + 0.22);
+      sub.stop(now + 0.26);
+      if (this.noiseBuf) {
+        const cr = this.ctx.createBufferSource();
+        cr.buffer = this.noiseBuf;
+        const hp = this.ctx.createBiquadFilter();
+        hp.type = 'bandpass';
+        hp.frequency.setValueAtTime(3400, now);
+        hp.Q.value = 1.4;
+        const cg = this.ctx.createGain();
+        cg.gain.setValueAtTime(0.22, now);
+        cg.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        cr.connect(hp);
+        hp.connect(cg);
+        cg.connect(this.bus);
+        cr.start(now);
+        cr.stop(now + 0.15);
+      }
     } else if (kind === 'rocket') {
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(280, now);
@@ -113,17 +129,17 @@ export class OverdriveAudio {
   }
 
   playExplosion(size = 'med') {
-    const dur = size === 'huge' ? 0.55 : (size === 'med' ? 0.28 : 0.15);
+    const dur = size === 'huge' ? 0.65 : (size === 'med' ? 0.34 : 0.18);
     if (!this._can(dur, size === 'huge')) return;
     const now = this.ctx.currentTime;
 
     const sub = this.ctx.createOscillator();
     const sg = this.ctx.createGain();
     sub.type = 'sine';
-    const startF = size === 'huge' ? 130 : (size === 'med' ? 155 : 220);
+    const startF = size === 'huge' ? 140 : (size === 'med' ? 168 : 230);
     sub.frequency.setValueAtTime(startF, now);
-    sub.frequency.exponentialRampToValueAtTime(30, now + dur * 0.85);
-    sg.gain.setValueAtTime(size === 'huge' ? 0.55 : (size === 'med' ? 0.28 : 0.15), now);
+    sub.frequency.exponentialRampToValueAtTime(26, now + dur * 0.88);
+    sg.gain.setValueAtTime(size === 'huge' ? 0.65 : (size === 'med' ? 0.35 : 0.19), now);
     sg.gain.exponentialRampToValueAtTime(0.001, now + dur);
     sub.connect(sg);
     sg.connect(this.bus);
@@ -135,17 +151,50 @@ export class OverdriveAudio {
       n.buffer = this.noiseBuf;
       const lp = this.ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(size === 'huge' ? 2200 : 1400, now);
-      lp.frequency.exponentialRampToValueAtTime(160, now + dur);
+      lp.frequency.setValueAtTime(size === 'huge' ? 2800 : (size === 'med' ? 1850 : 1400), now);
+      lp.frequency.exponentialRampToValueAtTime(150, now + dur);
       const ng = this.ctx.createGain();
-      ng.gain.setValueAtTime(size === 'huge' ? 0.42 : (size === 'med' ? 0.2 : 0.11), now);
+      ng.gain.setValueAtTime(size === 'huge' ? 0.5 : (size === 'med' ? 0.26 : 0.14), now);
       ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
       n.connect(lp);
       lp.connect(ng);
       ng.connect(this.bus);
       n.start(now);
       n.stop(now + dur + 0.02);
+
+      // High-frequency incandescent spark crackle tail on med/huge blasts
+      if (size !== 'small') {
+        const sp = this.ctx.createBufferSource();
+        sp.buffer = this.noiseBuf;
+        const hp = this.ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.setValueAtTime(3200, now);
+        const spg = this.ctx.createGain();
+        spg.gain.setValueAtTime(size === 'huge' ? 0.22 : 0.11, now + 0.02);
+        spg.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.82);
+        sp.connect(hp);
+        hp.connect(spg);
+        spg.connect(this.bus);
+        sp.start(now + 0.015);
+        sp.stop(now + dur * 0.85);
+      }
     }
+  }
+
+  playShieldBreak() {
+    if (!this._can(0.2, false)) return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(1760, now);
+    o.frequency.exponentialRampToValueAtTime(240, now + 0.16);
+    g.gain.setValueAtTime(0.16, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    o.connect(g);
+    g.connect(this.bus);
+    o.start(now);
+    o.stop(now + 0.19);
   }
 
   playStreak(tierIndex) {

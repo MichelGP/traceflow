@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#061124" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Traceflow" />
+  <title>Boilerworks — Living Technical Drawing Contraptions | Traceflow Arcade</title>
+  <meta name="description" content="Draw cutaway pipes, copper boilers, fire heaters, vats, pumps, mixers & conveyor belts (lopende banden) and ignite your technical drawing! 10 contracts + Free Sketch Sandbox." />
+  <link rel="canonical" href="https://traceflow.nl/games/boilerworks/" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/site.webmanifest" />
+  <meta property="og:site_name" content="Traceflow Arcade" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Boilerworks — Living Technical Drawing Contraptions | Traceflow Arcade" />
+  <meta property="og:description" content="Draw cutaway pipes, copper boilers, fire heaters, vats, pumps, mixers & conveyor belts and hit Ignite! 10 contraption contracts + Sandbox." />
+  <meta property="og:url" content="https://traceflow.nl/games/boilerworks/" />
+  <meta property="og:image" content="https://traceflow.nl/og-card.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Boilerworks — Living Technical Drawing Contraptions | Traceflow Arcade" />
+  <meta name="twitter:description" content="Draw cutaway pipes, copper boilers, fire heaters, vats, pumps, mixers & conveyor belts and hit Ignite!" />
+  <meta name="twitter:image" content="https://traceflow.nl/og-card.png" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Boilerworks","url":"https://traceflow.nl/games/boilerworks/","description":"Draw cutaway pipes, copper boilers, fire heaters, vats, pumps, mixers and conveyor belts (lopende banden) and ignite your technical drawing on phone or desktop.","image":"https://traceflow.nl/og-card.png","genre":"Puzzle","playMode":["SinglePlayer"],"applicationCategory":"Game","operatingSystem":"Any (iOS Safari, Android Chrome, Desktop Web Browser)","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@type":"Organization","name":"Traceflow Arcade","url":"https://traceflow.nl/"}}</script>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="bw-shell">
+    <!-- Top Compact Drafting Bar -->
+    <header class="bw-hud">
+      <div class="hud-left">
+        <a href="/" class="hud-btn back-btn" title="Back to Traceflow Arcade" aria-label="Back to Traceflow Arcade">←</a>
+        <select id="level-select" class="level-select" aria-label="Choose contract"></select>
+      </div>
+      <div class="hud-right">
+        <span id="hud-budget" class="budget-pill">0/140¢</span>
+        <button id="btn-theme" class="hud-btn mono" type="button" title="Toggle Blueprint / Graph Paper">📄</button>
+        <button id="btn-book" class="hud-btn" type="button" title="Recipe Sketchbook">📖</button>
+        <button id="btn-clear" class="hud-btn" type="button" title="Clear placed parts">↺</button>
+        <button id="btn-mute" class="hud-btn" type="button" title="Mute / Unmute">🔊</button>
+      </div>
+    </header>
+
+    <!-- Contract Objective & Progress Strip -->
+    <div class="goal-strip">
+      <div class="goal-copy">
+        <strong id="goal-text">Deliver 10L of Hot Water (≥55°C)</strong>
+        <span id="goal-hint">Drag Pipes from the spigot to the tank, then put 🔥 Fire under a pipe.</span>
+      </div>
+      <div class="goal-meter-wrap">
+        <div class="goal-meter"><div id="goal-fill" class="goal-fill"></div></div>
+        <span id="goal-pct">0%</span>
+      </div>
+      <button id="btn-run" class="run-btn" type="button">🔥 IGNITE</button>
+    </div>
+
+    <!-- Main Interactive Blueprint Canvas -->
+    <main class="stage-wrap">
+      <canvas id="bw-canvas"></canvas>
+      <div id="bw-toast" class="toast hidden"></div>
+
+      <!-- Title / Contract Clear / Sketchbook Overlay -->
+      <div id="overlay" class="overlay">
+        <div class="overlay-card">
+          <div id="ov-kicker" class="ov-kicker">TRACEFLOW ARCADE · SLOT 12</div>
+          <h1 id="ov-title">BOILERWORKS</h1>
+          <p id="ov-desc">Your childhood technical drawings — brought alive! Sketch cutaway pipes, fire heaters, copper boilers, cooling coils, vats, mixers &amp; <em>lopende banden</em>, then hit <strong>🔥 IGNITE</strong>.</p>
+
+          <div id="ov-stats" class="ov-stats hidden">
+            <div><span>STARS</span><strong id="stat-stars">★★★</strong></div>
+            <div><span>SCORE</span><strong id="stat-score">0</strong></div>
+            <div><span>BUDGET</span><strong id="stat-budget">0¢</strong></div>
+          </div>
+
+          <form id="score-form" class="score-form hidden">
+            <input id="score-name" type="text" maxlength="14" placeholder="Engineer callsign…" autocomplete="nickname" required />
+            <button type="submit" class="cta-btn small">Save</button>
+          </form>
+
+          <div id="leaderboard-box" class="leaderboard hidden">
+            <div class="lb-head">TOP CHIEF ENGINEERS</div>
+            <ol id="leaderboard-list"></ol>
+          </div>
+
+          <div class="ov-actions">
+            <button id="btn-start" class="cta-btn" type="button">Start Drafting</button>
+            <button id="btn-next" class="cta-btn hidden" type="button">Next Contract →</button>
+            <button id="btn-sandbox" class="ghost-btn" type="button">Free Sketch Sandbox</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Recipe Sketchbook Modal -->
+      <div id="book-modal" class="overlay hidden">
+        <div class="overlay-card book-card">
+          <div class="book-head">
+            <div>
+              <div class="ov-kicker">PROCESS COMPENDIUM</div>
+              <h2 style="margin:0;font-size:18px">RECIPE SKETCHBOOK</h2>
+            </div>
+            <button id="btn-close-book" class="hud-btn" type="button">✕</button>
+          </div>
+          <div id="book-list" class="book-list"></div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Thumb Drafting Tool Dock -->
+    <footer class="tool-dock" id="tool-dock" aria-label="Contraption Tools"></footer>
+  </div>
+
+  <script type="module" src="./js/game.js"></script>
+</body>
+</html>

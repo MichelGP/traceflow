@@ -126,6 +126,17 @@ export const GAMES = [
     scored: true,
     stagePrefix: 'ACC ',
   },
+  {
+    slot: 12,
+    id: 'boilerworks',
+    title: 'Boilerworks',
+    tag: 'PIPES · BOILERS',
+    href: '/games/boilerworks/',
+    accent: '#f59e0b',
+    preview: 'boilerworks',
+    scored: true,
+    stagePrefix: 'C',
+  },
 ];
 
 export const DESKTOP_GAMES = [
@@ -143,12 +154,23 @@ export const DESKTOP_GAMES = [
     id: 'neon-bastion-desktop',
     title: 'Neon Bastion: Overdrive',
     tag: 'DESKTOP COMMAND · TD + NEON NUKE',
-    desc: 'Widescreen high-intensity tower defense: Pulse Flak, Piercing Plasma Cannon, Homing Rockets, Cluster Mortar, Gunship Drones, Cryo Slow Spire, Killstreaks & ☢ Neon Nuke.',
+    desc: 'Widescreen high-intensity tower defense: Pulse Flak, Stretch-Locked Plasma Railgun, Homing Rockets, Cluster Mortar, Gunship Drones, Cryo Slow Spire, Killstreaks & ☢ Neon Nuke.',
     href: '/games/neon-bastion-desktop/',
     accent: '#f97316',
     preview: 'overdrive',
     scored: true,
     stagePrefix: 'W',
+  },
+  {
+    id: 'boilerworks-desktop',
+    title: 'Boilerworks: Blueprint Lab',
+    tag: 'DESKTOP STUDIO · CONTRAPTION LAB',
+    desc: 'Widescreen 18×11 cutaway engineering desk: draw pipes, copper boilers, open flames, condensers, paddle mixers, steam turbines & lopende banden across 14 contracts + Sandbox.',
+    href: '/games/boilerworks-desktop/',
+    accent: '#f59e0b',
+    preview: 'boilerworks-desk',
+    scored: true,
+    stagePrefix: 'C',
   },
 ];
 

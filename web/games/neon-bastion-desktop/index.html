@@ -136,7 +136,7 @@
             </button>
             <button class="wep-card" data-tower="plasma" type="button">
               <div class="wep-top"><span class="wep-key">2</span><span class="wep-dot" style="background:#f43f5e"></span><strong class="wep-name">Plasma Cannon</strong><span class="wep-cost">95⚡</span></div>
-              <div class="wep-desc">Heavy rail-shot · Pierces 5–8 critters &amp; armor</div>
+              <div class="wep-desc">Stretch-locked railgun · Fires straight down road lanes</div>
             </button>
             <button class="wep-card" data-tower="rocket" type="button">
               <div class="wep-top"><span class="wep-key">3</span><span class="wep-dot" style="background:#fb923c"></span><strong class="wep-name">Valkyrie Rockets</strong><span class="wep-cost">120⚡</span></div>
@@ -168,11 +168,17 @@
           </div>
           <div id="insp-body" class="insp-body hidden">
             <div id="insp-stats" class="insp-stats"></div>
-            <div class="prio-row">
-              <span>TARGET:</span>
+            <div id="insp-lock-banner" class="insp-lock hidden"></div>
+            <div id="prio-row" class="prio-row">
+              <span id="prio-label">TARGET:</span>
               <button class="prio-btn active" data-prio="first" type="button">First</button>
               <button class="prio-btn" data-prio="strong" type="button">Strong</button>
               <button class="prio-btn" data-prio="close" type="button">Close</button>
+            </div>
+            <div id="plasma-mode-row" class="prio-row hidden">
+              <span>TRIGGER:</span>
+              <button class="plasma-btn active" data-pmode="any" type="button">Any (1+)</button>
+              <button class="plasma-btn" data-pmode="pack" type="button">Lineup (2+)</button>
             </div>
             <div class="insp-actions">
               <button id="btn-upgrade" class="act-btn upg" type="button">▲ Upgrade [U]</button>

@@ -1,6 +1,6 @@
 # Traceflow Arcade
 
-> Traceflow Arcade (https://traceflow.nl) is a free, instant-play, ad-free neon browser game arcade built for both phones (iPhone/Android) and desktops. It hosts 13 handcrafted zero-install HTML5/Canvas + Web Audio games, persistent global Top 10 scoreboards, zero-account player tag claiming, and 14-day persistent join-key multiplayer for Cyber Chess and Ship Battle (Space Zeeslag).
+> Traceflow Arcade (https://traceflow.nl) is a free, instant-play, ad-free neon browser game arcade built for both phones (iPhone/Android) and desktops. It hosts 15 handcrafted zero-install HTML5/Canvas + Web Audio games, persistent global Top 10 scoreboards, zero-account player tag claiming, and 14-day persistent join-key multiplayer for Cyber Chess and Ship Battle (Space Zeeslag).
 
 ## Mobile 4x4 Arcade Games (Touch & Gyroscope Optimized)
 
@@ -15,11 +15,13 @@
 - [Cyber Chess](https://traceflow.nl/games/cyber-chess/): Pure Classic FIDE chess with custom neon pieces, 4-tier Web Worker AI (Drone to Overlord), local 2P Pass & Play, and 14-day persistent multi-day online 2P multiplayer via 6-character Join Key with lockout-proof seat recovery.
 - [Neon Pinball](https://traceflow.nl/games/neon-pinball/): Portrait Cyber Grid arcade pinball with 480 Hz fan-layout flipper physics, twin overhead wireform return ramps, Skill Shot, Core Shields, 3-Ball Multiball, and Jackpots.
 - [Ship Battle](https://traceflow.nl/games/ship-battle/): Space-themed Zeeslag (Battleship) with 5 neon starships on a 10x10 sector grid, Hit = Bonus Shot rules, Admiral Hunt/Target AI + Top 10 leaderboard, and 14-day persistent join-key multiplayer with strict server-side fog-of-war.
+- [Boilerworks](https://traceflow.nl/games/boilerworks/): Living technical drawing contraption game — sketch cutaway pipes, fire heaters, copper boilers, cooling coils, vats, paddle mixers, steam turbines, and conveyor belts (lopende banden) across 10 portrait contracts + Free Sketch Sandbox.
 
 ## Desktop Command & Music Studio Editions
 
 - [Orbital Synth](https://traceflow.nl/games/orbital-synth/): Widescreen gravity-driven generative synthesizer studio with 5 procedural Web Audio voices, 8 Harmony Puzzles, saved patches, and stereo WAV export.
-- [Neon Bastion: Overdrive](https://traceflow.nl/games/neon-bastion-desktop/): Zoomed-out 28x16 dual-front desktop tower defense with procedural maps every match, 6 heavy weapons, Killstreak Announcer, and localized Neon Nuke.
+- [Neon Bastion: Overdrive](https://traceflow.nl/games/neon-bastion-desktop/): Zoomed-out 28x16 dual-front desktop tower defense with procedural maps every match, 6 heavy weapons including Stretch-Locked Plasma Railgun, dramatic sparks/explosions, Killstreak Announcer, and localized Neon Nuke.
+- [Boilerworks: Blueprint Lab](https://traceflow.nl/games/boilerworks-desktop/): Widescreen 18x11 cutaway engineering desk with 14 multi-stage contracts, live telemetry inspector, Blueprint & Graph Paper modes, save/load blueprints, and Free Sketch Sandbox.
 
 ## Platform Features & Discovery
 
