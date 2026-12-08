@@ -137,6 +137,17 @@ export const GAMES = [
     scored: true,
     stagePrefix: 'C',
   },
+  {
+    slot: 13,
+    id: 'turbo-84',
+    title: 'Turbo 84',
+    tag: '80S · SYNTH RACER',
+    href: '/games/turbo-84/',
+    accent: '#f43f8e',
+    preview: 'turbo84',
+    scored: true,
+    stagePrefix: 'Z',
+  },
 ];
 
 export const DESKTOP_GAMES = [

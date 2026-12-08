@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#08041c" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Traceflow" />
+  <title>Turbo 84 — Endless 80's Neon Arcade Racer | Traceflow Arcade</title>
+  <meta name="description" content="Play Turbo 84 free on phone or desktop: endless 1980s OutRun-style neon synthwave arcade racer with rolling hills, banked curves, Near-Miss combos, Nitro Overdrive, Checkpoint timer & synthwave soundtrack." />
+  <link rel="canonical" href="https://traceflow.nl/games/turbo-84/" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/site.webmanifest" />
+  <meta property="og:site_name" content="Traceflow Arcade" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Turbo 84 — Endless 80's Neon Arcade Racer | Traceflow Arcade" />
+  <meta property="og:description" content="Endless 80's OutRun-style neon synthwave highway racer with hills, curves, Near-Miss drift combos, Nitro Overdrive, and 124 BPM synthwave soundtrack." />
+  <meta property="og:url" content="https://traceflow.nl/games/turbo-84/" />
+  <meta property="og:image" content="https://traceflow.nl/og-card.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Turbo 84 — Endless 80's Neon Arcade Racer | Traceflow Arcade" />
+  <meta name="twitter:description" content="Endless 80's OutRun-style neon synthwave highway racer — phone & desktop!" />
+  <meta name="twitter:image" content="https://traceflow.nl/og-card.png" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Turbo 84","url":"https://traceflow.nl/games/turbo-84/","description":"Endless 80s OutRun-style neon synthwave arcade racer with pseudo-3D rolling hills, banked curves, 4 neon zones, Near-Miss combos, Nitro Overdrive, Checkpoint countdown, and procedural synthwave soundtrack.","image":"https://traceflow.nl/og-card.png","genre":"Racing","playMode":["SinglePlayer"],"applicationCategory":"Game","operatingSystem":"Any (iOS Safari, Android Chrome, Desktop Web Browser)","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@type":"Organization","name":"Traceflow Arcade","url":"https://traceflow.nl/"}}</script>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="t84-shell">
+    <!-- Top Retro Chrome HUD -->
+    <header class="t84-hud">
+      <div class="hud-left">
+        <a href="/" class="hud-btn" title="Back to Traceflow Arcade" aria-label="Back to Traceflow Arcade">←</a>
+        <div class="hud-pill">
+          <span class="lbl">SCORE</span>
+          <strong id="hud-score" class="cyan">0</strong>
+        </div>
+        <div class="hud-pill">
+          <span class="lbl">ZONE</span>
+          <strong id="hud-zone" class="pink">1</strong>
+        </div>
+      </div>
+
+      <div class="timer-box" id="timer-box">
+        <span class="lbl">TIME</span>
+        <strong id="hud-time">35.0</strong>
+      </div>
+
+      <div class="hud-right">
+        <div class="hud-pill speed-pill">
+          <strong id="hud-mph">0</strong>
+          <span class="lbl">MPH</span>
+        </div>
+        <button id="btn-mute" class="hud-btn" type="button" title="Mute / Unmute">🔊</button>
+      </div>
+    </header>
+
+    <!-- Main Full-Bleed Pseudo-3D Canvas Stage -->
+    <main class="stage-wrap">
+      <canvas id="t84-canvas"></canvas>
+
+      <!-- Live Telemetry Strip (Nitro Bar + Zone Name + Near-Miss Combo) -->
+      <div class="dash-strip">
+        <div class="nitro-wrap">
+          <span class="nitro-lbl">⚡ NITRO</span>
+          <div class="nitro-bar"><div id="nitro-fill" class="nitro-fill"></div></div>
+        </div>
+        <div id="zone-banner" class="zone-chip">MIAMI SUNSET</div>
+        <div id="combo-chip" class="combo-chip hidden">NEAR MISS ×2</div>
+      </div>
+
+      <!-- Big Arcade Callout Banner (CHECKPOINT! / OVERDRIVE!) -->
+      <div id="callout" class="callout hidden">
+        <span id="callout-sub">TIME EXTENDED +18s</span>
+        <strong id="callout-main">CHECKPOINT!</strong>
+      </div>
+
+      <!-- Mobile / Touch Thumb Controls Overlay (works cleanly alongside drag-anywhere steering) -->
+      <div class="touch-controls" id="touch-controls">
+        <div class="steer-group">
+          <button id="btn-left" class="pad-btn steer" type="button" aria-label="Steer Left">◀</button>
+          <button id="btn-right" class="pad-btn steer" type="button" aria-label="Steer Right">▶</button>
+        </div>
+        <div class="action-group">
+          <button id="btn-brake" class="pad-btn brake" type="button" aria-label="Brake">BRK</button>
+          <button id="btn-nitro" class="pad-btn nitro" type="button" aria-label="Nitro Overdrive">⚡ NITRO</button>
+        </div>
+      </div>
+
+      <!-- Title / Game Over Overlay -->
+      <div id="overlay" class="overlay">
+        <div class="overlay-card">
+          <div id="ov-kicker" class="ov-kicker">TRACEFLOW ARCADE · SLOT 13</div>
+          <h1 id="ov-title">TURBO 84</h1>
+          <p id="ov-desc">Endless 80's neon highway racer! Carve hills &amp; synthwave curves, skim traffic for <strong>Near-Miss Combos</strong>, ignite <strong>⚡ Nitro Overdrive</strong>, and beat the <strong>Checkpoint</strong> clock.</p>
+
+          <div class="ctrl-hints">
+            <span><b>Phone:</b> Drag anywhere or ◀ ▶ + ⚡</span>
+            <span><b>Desktop:</b> ← → / A D · ↓ Brake · Space Nitro</span>
+          </div>
+
+          <div id="ov-stats" class="ov-stats hidden">
+            <div><span>SCORE</span><strong id="stat-score">0</strong></div>
+            <div><span>ZONE</span><strong id="stat-zone">1</strong></div>
+            <div><span>DIST</span><strong id="stat-dist">0.0 km</strong></div>
+            <div><span>NEAR MISS</span><strong id="stat-near">0</strong></div>
+          </div>
+
+          <form id="score-form" class="score-form hidden">
+            <input id="score-name" type="text" maxlength="14" placeholder="Driver callsign…" autocomplete="nickname" required />
+            <button type="submit" class="cta-btn small">Save</button>
+          </form>
+
+          <div id="leaderboard-box" class="leaderboard hidden">
+            <div class="lb-head">TOP 1984 HIGHWAY LEGENDS</div>
+            <ol id="leaderboard-list"></ol>
+          </div>
+
+          <div class="ov-actions">
+            <button id="btn-start" class="cta-btn" type="button">START ENGINE →</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="./js/game.js"></script>
+</body>
+</html>

@@ -2,7 +2,7 @@
 
 A phone-first, zero-dependency **4x4 browser game arcade** served from a single embedded Go binary behind Caddy at [https://traceflow.nl](https://traceflow.nl).
 
-## Mobile 4x4 Arcade (12 / 16 Slots)
+## Mobile 4x4 Arcade (13 / 16 Slots)
 
 1. **Slot 01 - Core Breaker** (`/games/core-breaker/`): Phone-first 360° circular Arkanoid with a one-thumb bottom orbital dial, 8 rotating concentric sectors, 5 radial power-ups, combo synth chimes, and Top 10 leaderboard.
 2. **Slot 02 - Neon Bastion** (`/games/neon-bastion/`): Phone-optimized Overdrive tower defense with fresh procedural portrait maps on every match (`↻` reroll before Wave 1), all 6 Overdrive weapons (Pulse Flak, Helios Laser, Valkyrie Rockets, Cluster Mortar, Drone Hangar, Cryo-EMP Coil), 7 enemy classes, Killstreak Announcer, localized **☢ Neon Nuke**, 20 waves + Endless, and Top 10 leaderboard.
@@ -16,7 +16,8 @@ A phone-first, zero-dependency **4x4 browser game arcade** served from a single 
 10. **Slot 10 - Neon Pinball** (`/games/neon-pinball/`): *Cyber Grid* v2 fan-layout portrait pinball powered by a 480 Hz sub-stepped physics engine (wide collinear inlanes & cradling, twin sweeping overhead wireform return ramps + combos, Plunger Skill Shot, 3 Core Shields → Exposed Core → 2 Locks → **⚡ 3-Ball Multiball** + Jackpots, upper-right Tri-Core Pop Bumpers, glowing shot arrows, DMD callouts, and Top 10 leaderboard).
 11. **Slot 11 - Ship Battle** (`/games/ship-battle/`): Space-themed Zeeslag (Battleship) with 5 neon starships on a 10×10 radar grid, classic Hit = Bonus Shot rules, smart probability-heatmap Admiral AI + Top 10 leaderboard, and **14-Day Persistent Live 2P Multiplayer with Strict Server-Side Fog-of-War** (`/api/ships/rooms`, 6-char Join Key, 4-layer seat recovery, series score & rematch).
 12. **Slot 12 - Boilerworks** (`/games/boilerworks/`): Living technical drawing contraption puzzle & sandbox — sketch cutaway pipes, open-flame burners, copper boilers, cooling condensers, pumps, vats, paddle mixers, steam turbines, and conveyor belts (*lopende banden*) in Blueprint Neon or Graph Paper mode across 10 portrait contracts + Sandbox + Top 10 leaderboard.
-13. **Slots 13-16**: Open slots ready for future phone games via `web/js/games.js`.
+13. **Slot 13 - Turbo 84** (`/games/turbo-84/`): Endless 1980s OutRun-style pseudo-3D neon synthwave arcade highway racer for phone and desktop — rolling hills, sweeping curves, 4 cycling biomes (*Miami Sunset*, *Midnight Tokyo*, *Cyber Desert*, *Laser Overdrive*), roadside props & arches, near-miss drift combos (`×1–×10`), `⚡ NITRO OVERDRIVE`, Checkpoint countdown sprints, click-free 124 BPM procedural synthwave music + live RPM engine synth, and Top 10 leaderboard.
+14. **Slots 14-16**: Open slots ready for future phone games via `web/js/games.js`.
 
 ## Desktop Editions (`🖥️ Desktop` Hub)
 
@@ -32,7 +33,7 @@ A phone-first, zero-dependency **4x4 browser game arcade** served from a single 
 
 ## SEO, AI/LLM Discovery & iPhone Home Screen App Icons
 
-- Search & AI indexing files served at root: `/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/llms-full.txt`, plus canonical URLs, Open Graph (`og-card.png`), Twitter Cards, and `WebSite`/`VideoGame` JSON-LD structured data across `/` and all 13 games.
+- Search & AI indexing files served at root: `/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/llms-full.txt`, plus canonical URLs, Open Graph (`og-card.png`), Twitter Cards, and `WebSite`/`VideoGame` JSON-LD structured data across `/` and all 16 games.
 - Branded Traceflow neon icons (`/favicon.svg`, `/favicon.ico`, opaque `180×180` `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png`, and `/site.webmanifest`) for crisp browser tabs and iPhone Home Screen saving.
 
 ## Grafana LGTM Telemetry

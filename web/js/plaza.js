@@ -1561,6 +1561,93 @@ function drawBoilerworksPreview(ctx, t, w = 240, h = 240) {
   ctx.restore();
 }
 
+function drawTurbo84Preview(ctx, t) {
+  const w = 240, h = 240, hor = 108;
+  // 80s sunset sky
+  const sg = ctx.createLinearGradient(0, 0, 0, hor);
+  sg.addColorStop(0, '#08041c');
+  sg.addColorStop(0.55, '#2b0b54');
+  sg.addColorStop(1, '#f43f8e');
+  ctx.fillStyle = sg;
+  ctx.fillRect(0, 0, w, hor);
+
+  // Giant striped sunset sun
+  const sunG = ctx.createLinearGradient(120, 44, 120, 108);
+  sunG.addColorStop(0, '#fef08a');
+  sunG.addColorStop(0.55, '#fb923c');
+  sunG.addColorStop(1, '#f43f8e');
+  ctx.fillStyle = sunG;
+  ctx.beginPath(); ctx.arc(120, 82, 34, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#2b0b54';
+  for (let i = 0; i < 4; i++) ctx.fillRect(84, 84 + i * 7, 72, 2 + i * 0.9);
+
+  // Dark neon horizon mountains
+  ctx.fillStyle = '#120629';
+  ctx.strokeStyle = '#f472b6';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(0, hor); ctx.lineTo(36, 86); ctx.lineTo(74, hor); ctx.lineTo(118, 92);
+  ctx.lineTo(168, 82); ctx.lineTo(206, 94); ctx.lineTo(240, 86); ctx.lineTo(240, hor);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+
+  // Synthwave ground & scrolling perspective grid
+  ctx.fillStyle = '#0b061d';
+  ctx.fillRect(0, hor, w, h - hor);
+  ctx.strokeStyle = 'rgba(244, 114, 182, 0.35)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 7; i++) {
+    const u = ((i / 7) + (t * 0.9) % (1 / 7));
+    const y = hor + u * u * (h - hor);
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+  }
+
+  // Curving pseudo-3D neon highway
+  const curve = Math.sin(t * 1.4) * 28;
+  ctx.fillStyle = '#161a32';
+  ctx.beginPath();
+  ctx.moveTo(112 + curve, hor);
+  ctx.lineTo(128 + curve, hor);
+  ctx.lineTo(222, h);
+  ctx.lineTo(18, h);
+  ctx.closePath();
+  ctx.fill();
+
+  // Neon cyan & pink road edges
+  ctx.strokeStyle = '#22d3ee';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(112 + curve, hor); ctx.lineTo(18, h);
+  ctx.moveTo(128 + curve, hor); ctx.lineTo(222, h);
+  ctx.stroke();
+
+  // Dashed center synth lane
+  ctx.strokeStyle = '#f472b6';
+  ctx.lineWidth = 2.2;
+  ctx.setLineDash([8, 10]);
+  ctx.lineDashOffset = -t * 72;
+  ctx.beginPath();
+  ctx.moveTo(120 + curve, hor); ctx.lineTo(120, h);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 1984 Wedge Supercar silhouette at bottom center
+  const cx = 120 + Math.sin(t * 2.1) * 14;
+  const cy = 196;
+  ctx.fillStyle = '#1e1b4b';
+  ctx.strokeStyle = '#f472b6';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cx - 28, cy + 12); ctx.lineTo(cx - 24, cy - 4); ctx.lineTo(cx - 14, cy - 16);
+  ctx.lineTo(cx + 14, cy - 16); ctx.lineTo(cx + 24, cy - 4); ctx.lineTo(cx + 28, cy + 12);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#f43f5e';
+  ctx.fillRect(cx - 22, cy, 14, 5);
+  ctx.fillRect(cx + 8, cy, 14, 5);
+  ctx.fillStyle = '#22d3ee';
+  ctx.fillRect(cx - 12, cy + 12, 6, 8 + Math.sin(t * 30) * 3);
+  ctx.fillRect(cx + 6, cy + 12, 6, 8 + Math.sin(t * 30) * 3);
+}
+
 function tick(now) {
   const t = now * 0.001;
   drawBg(t);
@@ -1568,6 +1655,7 @@ function tick(now) {
     if (p.type === 'orbital') drawOrbitalPreview(p.ctx, t, p.w, p.h);
     else if (p.type === 'overdrive') drawOverdrivePreview(p.ctx, t, p.w, p.h);
     else if (p.type === 'boilerworks' || p.type === 'boilerworks-desk') drawBoilerworksPreview(p.ctx, t, p.w, p.h);
+    else if (p.type === 'turbo84') drawTurbo84Preview(p.ctx, t);
     else if (p.type === 'breaker') drawBreakerPreview(p.ctx, t);
     else if (p.type === 'bastion') drawBastionPreview(p.ctx, t);
     else if (p.type === 'snake') drawSnakePreview(p.ctx, t);

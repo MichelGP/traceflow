@@ -173,6 +173,12 @@ func TestHealthAndEmbeddedArcadeAssets(t *testing.T) {
 		{"/games/boilerworks-desktop/styles.css", ".lab-shell"},
 		{"/games/boilerworks-desktop/js/levels.js", "DESKTOP_LEVELS"},
 		{"/games/boilerworks-desktop/js/game.js", "BoilerworksDesktopLab"},
+		// Slot 13: Turbo 84
+		{"/games/turbo-84/", "TURBO 84"},
+		{"/games/turbo-84/styles.css", ".t84-shell"},
+		{"/games/turbo-84/js/road.js", "EndlessRoad"},
+		{"/games/turbo-84/js/audio.js", "TurboAudio"},
+		{"/games/turbo-84/js/game.js", "Turbo84Game"},
 	}
 
 	for _, tc := range staticPaths {

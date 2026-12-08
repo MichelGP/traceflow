@@ -1,6 +1,6 @@
 # Traceflow Arcade
 
-> Traceflow Arcade (https://traceflow.nl) is a free, instant-play, ad-free neon browser game arcade built for both phones (iPhone/Android) and desktops. It hosts 15 handcrafted zero-install HTML5/Canvas + Web Audio games, persistent global Top 10 scoreboards, zero-account player tag claiming, and 14-day persistent join-key multiplayer for Cyber Chess and Ship Battle (Space Zeeslag).
+> Traceflow Arcade (https://traceflow.nl) is a free, instant-play, ad-free neon browser game arcade built for both phones (iPhone/Android) and desktops. It hosts 16 handcrafted zero-install HTML5/Canvas + Web Audio games, persistent global Top 10 scoreboards, zero-account player tag claiming, and 14-day persistent join-key multiplayer for Cyber Chess and Ship Battle (Space Zeeslag).
 
 ## Mobile 4x4 Arcade Games (Touch & Gyroscope Optimized)
 
@@ -16,6 +16,7 @@
 - [Neon Pinball](https://traceflow.nl/games/neon-pinball/): Portrait Cyber Grid arcade pinball with 480 Hz fan-layout flipper physics, twin overhead wireform return ramps, Skill Shot, Core Shields, 3-Ball Multiball, and Jackpots.
 - [Ship Battle](https://traceflow.nl/games/ship-battle/): Space-themed Zeeslag (Battleship) with 5 neon starships on a 10x10 sector grid, Hit = Bonus Shot rules, Admiral Hunt/Target AI + Top 10 leaderboard, and 14-day persistent join-key multiplayer with strict server-side fog-of-war.
 - [Boilerworks](https://traceflow.nl/games/boilerworks/): Living technical drawing contraption game — sketch cutaway pipes, fire heaters, copper boilers, cooling coils, vats, paddle mixers, steam turbines, and conveyor belts (lopende banden) across 10 portrait contracts + Free Sketch Sandbox.
+- [Turbo 84](https://traceflow.nl/games/turbo-84/): Endless 1980s OutRun-style pseudo-3D neon synthwave highway racer with rolling hills, sweeping curves, 4 cycling biomes, near-miss drift combos, Nitro Overdrive, checkpoint countdowns, 124 BPM procedural synthwave soundtrack, and Top 10 leaderboard.
 
 ## Desktop Command & Music Studio Editions
 
