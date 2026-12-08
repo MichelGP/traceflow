@@ -120,7 +120,13 @@ class BoilerworksPhoneGame {
 
   _buildDock() {
     this.dom.dock.innerHTML = '';
-    for (const tool of TOOLS) {
+    const extraSandbox = this.sim?.sandbox
+      ? [
+          { id: 'source', name: 'Spigot', short: 'Spigot', cost: 0, icon: '🚰', desc: 'Place a fluid spigot (tap to cycle Water / Brine / Extract).' },
+          { id: 'hopper', name: 'Hopper', short: 'Hopper', cost: 0, icon: '📥', desc: 'Place a solid hopper (tap to cycle Sugar / Coal / Berry / Ore).' },
+        ]
+      : [];
+    for (const tool of [...TOOLS, ...extraSandbox]) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `tool-btn${tool.id === this.activeTool ? ' active' : ''}`;
@@ -283,6 +289,10 @@ class BoilerworksPhoneGame {
     const lv = PHONE_LEVELS[idx];
     this.dom.levelSelect.value = String(idx);
     this.sim.loadLevel(lv);
+    if (!lv.sandbox && (this.activeTool === 'source' || this.activeTool === 'hopper')) {
+      this.activeTool = 'pipe';
+    }
+    this._buildDock();
     this.audio.setRunning(false);
     this.runStartMs = performance.now();
     this._syncHud();

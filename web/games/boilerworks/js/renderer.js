@@ -383,12 +383,13 @@ export class BoilerRenderer {
     // Layer 1C: Cutaway flowing fluid streams, animated dashes, heat glow, ice plugs & cracks!
     for (const p of pipes) {
       const { cell, cx, cy, up, dn, lt, rt, isFaucet } = p;
-      if (cell.fluid && cell.amount > 0.004) {
-        const sub = SUBSTANCES[cell.fluid] || SUBSTANCES.water;
-        const fillFrac = Math.min(1, Math.max(0.42, cell.amount / (cell.cap * 0.55)));
+      const activeFluid = (cell.fluid && cell.amount > 0.004) ? cell.fluid : (cell.visFlow > 0.12 ? cell.visFluid : null);
+      if (activeFluid) {
+        const sub = SUBSTANCES[activeFluid] || SUBSTANCES.water;
+        const fillFrac = Math.min(1, Math.max(0.45, Math.max(cell.amount / (cell.cap * 0.55), cell.visFlow * 0.78)));
         ctx.strokeStyle = sub.color;
-        ctx.globalAlpha = sub.gas ? 0.65 : 0.94;
-        ctx.lineWidth = Math.max(3.5, iw * fillFrac);
+        ctx.globalAlpha = (sub.gas ? 0.65 : 0.94) * (cell.amount > 0.004 ? 1 : Math.min(1, cell.visFlow * 1.4));
+        ctx.lineWidth = Math.max(3.8, iw * fillFrac);
         this._tracePipeArms(ctx, cx, cy, cs, up, dn, lt, rt);
         ctx.stroke();
 
@@ -669,7 +670,16 @@ export class BoilerRenderer {
       ctx.lineWidth = 2.4;
       ctx.beginPath(); ctx.roundRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2, 7); ctx.fill(); ctx.stroke();
 
-      ctx.strokeStyle = cell.fluid ? (SUBSTANCES[cell.fluid]?.glow || '#67e8f9') : '#38bdf8';
+      const condFluid = (cell.fluid && cell.amount > 0.004) ? cell.fluid : (cell.visFlow > 0.15 ? cell.visFluid : null);
+      if (condFluid) {
+        const cSub = SUBSTANCES[condFluid] || SUBSTANCES.water;
+        ctx.fillStyle = cSub.color;
+        ctx.globalAlpha = 0.28;
+        ctx.beginPath(); ctx.roundRect(x + pad + 2, y + pad + 2, cs - pad * 2 - 4, cs - pad * 2 - 4, 5); ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+
+      ctx.strokeStyle = condFluid ? (SUBSTANCES[condFluid]?.glow || '#67e8f9') : '#38bdf8';
       ctx.lineWidth = 2.6;
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -697,10 +707,11 @@ export class BoilerRenderer {
       ctx.lineWidth = 2.6;
       ctx.beginPath(); ctx.arc(cx, cy, cs * 0.39, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-      if (cell.fluid && cell.amount > 0.004) {
-        const sub = SUBSTANCES[cell.fluid] || SUBSTANCES.water;
+      const pumpFluid = (cell.fluid && cell.amount > 0.004) ? cell.fluid : (cell.visFlow > 0.12 ? cell.visFluid : null);
+      if (pumpFluid) {
+        const sub = SUBSTANCES[pumpFluid] || SUBSTANCES.water;
         ctx.fillStyle = sub.color;
-        ctx.globalAlpha = 0.58;
+        ctx.globalAlpha = 0.62;
         ctx.beginPath(); ctx.arc(cx, cy, cs * 0.33, 0, Math.PI * 2); ctx.fill();
         ctx.globalAlpha = 1;
       }

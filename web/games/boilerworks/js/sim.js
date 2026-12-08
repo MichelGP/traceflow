@@ -83,6 +83,9 @@ function makeCell(col, row, type = 'empty', opts = {}) {
     // Fluid state
     fluid: opts.fluid || null,
     amount: opts.amount || 0,
+    visFluid: null,
+    visFlow: 0,
+    faucetAcc: 0,
     cap,
     temp: opts.temp ?? 20,
     secondary: null,
@@ -146,6 +149,7 @@ export class BoilerSim {
     this.shake = 0;
     this.running = false;
     this.time = 0;
+    this._simAcc = 0;
     this.simElapsed = 0;
     this.spent = 0;
     this.budget = 250;
@@ -182,6 +186,7 @@ export class BoilerSim {
     this.corks = [];
     this.popups = [];
     this.shake = 0;
+    this._simAcc = 0;
     this.simElapsed = 0;
     this.blowouts = 0;
     this.failures = 0;
@@ -193,6 +198,9 @@ export class BoilerSim {
         const cell = this.grid[r][c];
         cell.fluid = null;
         cell.amount = 0;
+        cell.visFluid = null;
+        cell.visFlow = 0;
+        cell.faucetAcc = 0;
         cell.temp = 20;
         cell.secondary = null;
         cell.pressure = 0;
@@ -299,6 +307,16 @@ export class BoilerSim {
       this.grid[r][c] = makeCell(c, r, 'empty');
       this._recalcSpent();
       return { ok: true, action: 'erase' };
+    }
+
+    // Protect spigots & hoppers from accidental overwrite (only Erase removes them in Sandbox!)
+    if ((cur.type === 'source' || cur.type === 'hopper') && toolId !== cur.type) {
+      return { ok: false, reason: 'protected' };
+    }
+
+    // Never let dragging a pipe or belt accidentally overwrite existing machines!
+    if (opts.drag && cur.type !== 'empty' && cur.type !== toolId) {
+      return { ok: false, reason: 'occupied' };
     }
 
     if (cur.type === toolId && !opts.drag) {
@@ -457,10 +475,24 @@ export class BoilerSim {
       this.callbacks.onThermalShock?.();
     }
 
+    // Cryo Condenser immediately condenses incoming steam / supersteam into pure Distilled Water
+    // so incoming vapor merges seamlessly with liquid already inside the cooling coils!
+    if (cell.type === 'condenser' && (type === 'steam' || type === 'supersteam')) {
+      type = 'distilled';
+      temp = 24;
+      cell.coldHold = 0;
+      this._discover('distilled', cell.col, cell.row);
+      if (Math.random() < 0.25) {
+        this._spawnFx('drop', cell.col + 0.3 + Math.random() * 0.4, cell.row + 0.5, 0, 0.9, '#67e8f9', 2.4, 0.35);
+      }
+    }
+
     if (!cell.fluid || cell.amount <= 0.0002) {
       cell.fluid = type;
       cell.amount = take;
       cell.temp = temp;
+      cell.visFluid = type;
+      cell.visFlow = 1.0;
       return take;
     }
 
@@ -468,6 +500,8 @@ export class BoilerSim {
       const total = cell.amount + take;
       cell.temp = (cell.temp * cell.amount + temp * take) / total;
       cell.amount = total;
+      cell.visFluid = type;
+      cell.visFlow = 1.0;
       return take;
     }
 
@@ -484,6 +518,8 @@ export class BoilerSim {
         } else {
           cell.secondary = { type, amount: (cell.secondary?.amount || 0) + take };
         }
+        cell.visFluid = cell.fluid;
+        cell.visFlow = 1.0;
         return take;
       }
       if (pair.has('elixir') && (pair.has('water') || pair.has('distilled') || pair.has('extract'))) {
@@ -491,14 +527,18 @@ export class BoilerSim {
         cell.temp = (cell.temp * cell.amount + temp * take) / total;
         cell.amount = total;
         cell.fluid = 'elixir';
+        cell.visFluid = 'elixir';
+        cell.visFlow = 1.0;
         return take;
       }
     }
 
-    if (cell.amount < 0.14) {
+    if (cell.amount <= 0.025) {
       cell.fluid = type;
       cell.amount = take;
       cell.temp = temp;
+      cell.visFluid = type;
+      cell.visFlow = 1.0;
       return take;
     }
 
@@ -506,6 +546,8 @@ export class BoilerSim {
       cell.fluid = type;
       cell.amount = Math.min(cell.cap, cell.amount + take);
       cell.temp = temp;
+      cell.visFluid = type;
+      cell.visFlow = 1.0;
       return take;
     }
 
@@ -519,10 +561,14 @@ export class BoilerSim {
     if (!this.running) return;
 
     this.simElapsed += dt;
-    const subSteps = 3;
-    const sdt = dt / subSteps;
-    for (let s = 0; s < subSteps; s++) {
-      this._simSubStep(sdt);
+    // Fixed 180 Hz hydraulic physics accumulator so water flows identically on 60/120/144/240 Hz displays!
+    const FIXED_DT = 1 / 180;
+    this._simAcc = Math.min(0.05, this._simAcc + dt);
+    let steps = 0;
+    while (this._simAcc >= FIXED_DT && steps < 10) {
+      this._simSubStep(FIXED_DT);
+      this._simAcc -= FIXED_DT;
+      steps++;
     }
     this._stepDroplets(dt);
     this._stepSolids(dt);
@@ -628,7 +674,7 @@ export class BoilerSim {
             if (top && this.canFluidConnect(cell, top) && !this._isBlocked(top)) {
               const pushed = this._addFluidTo(top, steamType, boilAmt * 1.4, Math.max(108, cell.temp));
               if (pushed > 0) {
-                cell.amount = Math.max(0, cell.amount - boilAmt * 0.85);
+                cell.amount = Math.max(0, cell.amount - (pushed / 1.4) * 0.85);
                 cell.flowY = -1;
                 top.flowY = -1;
                 cell.pressure = Math.min(3.5, cell.pressure + dt * 0.45);
@@ -673,7 +719,7 @@ export class BoilerSim {
 
         // Failure #5: Cryo Condenser Cooling & Freeze-Plug Ice Block!
         if (cell.type === 'condenser') {
-          if (cell.amount > 0.01) {
+          if (cell.amount > 0.0005) {
             const targetChill = cell.fluid === 'steam' || cell.fluid === 'supersteam' ? 22 : 0;
             if (cell.fluid === 'steam' || cell.fluid === 'supersteam') {
               cell.fluid = 'distilled';
@@ -736,7 +782,10 @@ export class BoilerSim {
               this.callbacks.onElectricZap?.();
             }
             const top = this.cellAt(c, r - 1);
-            if (!top || top.type === 'empty') {
+            const lt = this.cellAt(c - 1, r);
+            const rt = this.cellAt(c + 1, r);
+            const hasSideExit = (lt && this.canFluidConnect(cell, lt)) || (rt && this.canFluidConnect(cell, rt));
+            if ((!top || top.type === 'empty') && !hasSideExit) {
               cell.amount = Math.max(0, cell.amount - 0.75 * dt);
               if (Math.random() < 0.28) {
                 this._spawnFx('steam', c + 0.5, r + 0.05, (Math.random() - 0.5) * 0.8, -1.6, '#e2e8f0', 4.6, 0.75);
@@ -822,7 +871,14 @@ export class BoilerSim {
         if (cell.amount > 0.005 && cell.type !== 'source' && cell.type !== 'condenser' && cell.type !== 'boiler') {
           cell.temp += (20 - cell.temp) * 0.012 * dt;
         }
-        // Strict mass conservation — never evaporate tiny fluid traces!
+        // Strict mass conservation — never evaporate tiny fluid traces; smooth visual flow persistence!
+        if (cell.amount > 0.004 && cell.fluid) {
+          cell.visFluid = cell.fluid;
+          cell.visFlow = 1.0;
+        } else {
+          cell.visFlow = Math.max(0, cell.visFlow - dt * 4.5);
+          if (cell.visFlow <= 0.01) cell.visFluid = null;
+        }
         if (cell.amount <= 0.00001) {
           cell.amount = 0;
           cell.fluid = null;
@@ -839,7 +895,7 @@ export class BoilerSim {
     for (let r = 0; r < this.rows; r++) {
       for (let c = 0; c < this.cols; c++) {
         const cell = this.grid[r][c];
-        if (cell.type === 'source' && cell.amount > 0.05) {
+        if (cell.type === 'source') {
           cell.head = Math.max(cell.head, 4.5);
         } else if (cell.type === 'pump') {
           const d = DIRS[cell.dir];
@@ -899,6 +955,8 @@ export class BoilerSim {
           const cell = this.grid[r][c];
           if (cell.head <= 0.4 || this._isBlocked(cell) || cell.type === 'pump') continue;
           for (let k = 0; k < 4; k++) {
+            // Never push liquid hydraulic head up through a Boiler's top steam dome (steam only!)
+            if (cell.type === 'boiler' && DIRS[k].dy === -1) continue;
             const nb = this.cellAt(c + DIRS[k].dx, r + DIRS[k].dy);
             if (!nb || !this.canFluidConnect(cell, nb) || this._isBlocked(nb) || nb.type === 'source' || nb.type === 'pump') continue;
             const loss = DIRS[k].dy === -1 ? 0.95 : (DIRS[k].dy === 1 ? 0.15 : 0.28);
@@ -949,9 +1007,9 @@ export class BoilerSim {
             }
           }
         } else {
-          // Liquids: (A) Climb UP when pressurized by Pump/Source hydraulic head!
+          // Liquids: (A) Climb UP when pressurized by Pump/Source hydraulic head (never raw liquid out a Boiler's steam vent!)
           const up = this.cellAt(c, r - 1);
-          if (canReceiveFrom(up, 3) && cell.head > up.head + 0.25 && cell.amount > 0.02) {
+          if (cell.type !== 'boiler' && canReceiveFrom(up, 3) && cell.head > up.head + 0.25 && cell.amount > 0.01) {
             const liftRate = Math.min(4.2, 1.8 + (cell.head - up.head) * 0.45);
             const want = Math.min(cell.amount * 0.65, liftRate * rateMult * dt);
             const moved = this._addFluidTo(up, cell.fluid, want, cell.temp);
@@ -985,20 +1043,26 @@ export class BoilerSim {
             const right = this.cellAt(c + 1, r);
             const hasUp = upN && this.canFluidConnect(cell, upN);
             const hasSide = (left && this.canFluidConnect(cell, left)) || (right && this.canFluidConnect(cell, right));
-            if (hasUp && !hasSide && cell.amount > 0.12 && this.droplets.length < 95) {
-              const pour = Math.min(cell.amount, 0.26);
-              cell.amount -= pour;
-              cell.flowY = 1;
-              movedAny += pour;
-              this.droplets.push({
-                x: c + 0.5 + (Math.random() - 0.5) * 0.1,
-                y: r + 0.92,
-                vx: 0,
-                vy: 1.9,
-                fluid: cell.fluid,
-                amount: pour,
-                temp: cell.temp,
-              });
+            if (hasUp && !hasSide && cell.amount > 0.04 && this.droplets.length < 95) {
+              cell.faucetAcc += dt;
+              if (cell.faucetAcc >= 0.085) {
+                cell.faucetAcc = 0;
+                const pour = Math.min(cell.amount, 0.24);
+                cell.amount -= pour;
+                cell.flowY = 1;
+                movedAny += pour;
+                this.droplets.push({
+                  x: c + 0.5 + (Math.random() - 0.5) * 0.1,
+                  y: r + 0.92,
+                  vx: 0,
+                  vy: 1.9,
+                  fluid: cell.fluid,
+                  amount: pour,
+                  temp: cell.temp,
+                  srcRow: r,
+                  srcCol: c,
+                });
+              }
             }
           }
         }
@@ -1197,6 +1261,11 @@ export class BoilerSim {
       } else if (cell.type === 'wall' || cell.type === 'belt') {
         this.spills++;
         this._spawnFx('drop', d.x, d.y, (Math.random() - 0.5) * 1.6, -1.0, SUBSTANCES[d.fluid]?.color || '#38bdf8', 2.2, 0.32);
+        this.droplets.splice(i, 1);
+      } else if ((cell.type === 'pipe' || cell.type === 'boiler' || cell.type === 'condenser' || cell.type === 'pump') && (c !== d.srcCol || r !== d.srcRow)) {
+        // Droplets landing on closed pipe/machine roofs splash visibly instead of ghosting through!
+        this.spills++;
+        this._spawnFx('drop', d.x, r + 0.18, (Math.random() - 0.5) * 2.0, -1.2, SUBSTANCES[d.fluid]?.color || '#38bdf8', 2.4, 0.36);
         this.droplets.splice(i, 1);
       }
     }
