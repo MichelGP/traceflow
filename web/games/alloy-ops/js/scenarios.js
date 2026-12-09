@@ -57,6 +57,7 @@ export const DEFAULT_CONFIG = {
     compression: 'gzip',        // 'none' | 'gzip' | 'zstd' | 'snappy'
     memoryLimiter: true,
     memLimiterFirst: true,      // Must run first in processors list!
+    memLimitMb: 512,            // Per-pod memory_limiter limit_mib (512 | 1024 | 2048 | 4096)
     profilesEnabled: true,      // 4th OTel signal (Profiles -> Pyroscope); toggle OFF for 3-signal LGTM
     k8sAttributes: true,
     headSamplePct: 100,         // 100 | 50 | 20 | 10 (probabilistic_sampler at edge)
@@ -84,6 +85,7 @@ export const DEFAULT_CONFIG = {
     replicas: 2,
     clustering: true,
     memoryLimiter: true,
+    memLimitMb: 1024,           // Per-pod memory_limiter limit_mib (512 | 1024 | 2048 | 4096)
     dropHighCard: false,
     dropDebugLogs: false,
     redactPii: false,
@@ -107,6 +109,7 @@ export const DEFAULT_CONFIG = {
     retryBackoff: 'exponential', // 'aggressive' | 'exponential'
     retryJitter: true,
     memoryLimiter: true,
+    memLimitMb: 1024,           // Per-pod memory_limiter limit_mib (512 | 1024 | 2048 | 4096)
     temporality: 'cumulative',  // 'cumulative' | 'delta'
   },
 };

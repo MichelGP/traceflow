@@ -181,10 +181,10 @@ receivers:
           scrape_interval: ${col.scrapeInterval}s
 
 processors:${col.memoryLimiter ? `
-  memory_limiter: # ${col.memLimiterFirst ? '1st processor (recommended)' : 'WARNING: MISORDERED AFTER BATCH!'}
+  memory_limiter: # ${col.memLimiterFirst ? '1st processor (recommended)' : 'WARNING: MISORDERED AFTER BATCH!'} (K8s limit ~${Math.round((col.memLimitMb || 512) * 1.25)}MiB, GOMEMLIMIT=80%)
     check_interval: 1s
-    limit_mib: 512
-    spike_limit_mib: 128` : '\n  # WARNING: memory_limiter DISABLED (OOMKill risk!)'}${col.k8sAttributes ? `
+    limit_mib: ${col.memLimitMb || 512}
+    spike_limit_mib: ${Math.round((col.memLimitMb || 512) * 0.25)}` : `\n  # WARNING: memory_limiter DISABLED! (Pod RAM limit: ${col.memLimitMb || 512} MiB - OOMKill risk!)`}${col.k8sAttributes ? `
   k8sattributes:
     extract:
       metadata: [k8s.pod.name, k8s.namespace.name, k8s.deployment.name]` : ''}${col.headSamplePct < 100 ? `
@@ -269,10 +269,10 @@ receivers:
         include_metadata: ${gw.tenantRouting}
 
 processors:${gw.memoryLimiter ? `
-  memory_limiter:
+  memory_limiter: # K8s limit ~${Math.round((gw.memLimitMb || 1024) * 1.25)}MiB, GOMEMLIMIT=80%
     check_interval: 1s
-    limit_mib: 1024
-    spike_limit_mib: 256` : '\n  # WARNING: memory_limiter DISABLED!'}${gw.dropHighCard ? `
+    limit_mib: ${gw.memLimitMb || 1024}
+    spike_limit_mib: ${Math.round((gw.memLimitMb || 1024) * 0.25)}` : `\n  # WARNING: memory_limiter DISABLED! (Pod RAM limit: ${gw.memLimitMb || 1024} MiB)`}${gw.dropHighCard ? `
   transform/card_guard:
     metric_statements:
       - delete_key(datapoint.attributes, "user.id")
@@ -335,9 +335,9 @@ service:${gw.tenantRouting ? '\n  extensions: [headers_setter/tenant]' : ''}
 extensions:${ing.otlpFileWal ? '\n  file_storage/wal:\n    directory: /var/lib/otelcol/ingester-wal' : '\n  # WARNING: file_storage WAL disabled (in-flight queues lost on OOM!)'}
 
 processors:${ing.memoryLimiter ? `
-  memory_limiter:
-    limit_mib: 1024
-    spike_limit_mib: 256` : '\n  # WARNING: memory_limiter DISABLED!'}${ing.temporality === 'delta' ? '\n  cumulativetodelta: {}' : ''}
+  memory_limiter: # K8s limit ~${Math.round((ing.memLimitMb || 1024) * 1.25)}MiB, GOMEMLIMIT=80%
+    limit_mib: ${ing.memLimitMb || 1024}
+    spike_limit_mib: ${Math.round((ing.memLimitMb || 1024) * 0.25)}` : `\n  # WARNING: memory_limiter DISABLED! (Pod RAM limit: ${ing.memLimitMb || 1024} MiB)`}${ing.temporality === 'delta' ? '\n  cumulativetodelta: {}' : ''}
 
 exporters:
   prometheusremotewrite/mimir:
@@ -400,9 +400,9 @@ otelcol.processor.transform "redact_pii" {
 
 otelcol.processor.memory_limiter "edge" { // ${col.memLimiterFirst ? '1st processor' : 'WARNING: MISORDERED!'}
   check_interval = "1s"
-  limit          = "512MiB"
-  spike_limit    = "128MiB"
-}` : '\n// WARNING: memory_limiter DISABLED (OOMKill risk!)'}
+  limit          = "${col.memLimitMb || 512}MiB"
+  spike_limit    = "${Math.round((col.memLimitMb || 512) * 0.25)}MiB"
+}` : `\n// WARNING: memory_limiter DISABLED! (Pod RAM: ${col.memLimitMb || 512}MiB)`}
 
 otelcol.processor.batch "edge" {
   send_batch_size     = ${col.batchSize}
@@ -438,9 +438,9 @@ ${col.loadBalanceExporter ? `otelcol.exporter.loadbalancing "gw" {
     const gw = c.gateway;
     return `// alloy-gateway.alloy [${verLabel}] (replicas: ${gw.replicas}, cluster=${gw.clustering})
 ${gw.memoryLimiter ? `otelcol.processor.memory_limiter "gw" {
-  limit       = "1024MiB"
-  spike_limit = "256MiB"
-}` : '// WARNING: memory_limiter DISABLED!'}${gw.spanMetrics ? `
+  limit       = "${gw.memLimitMb || 1024}MiB"
+  spike_limit = "${Math.round((gw.memLimitMb || 1024) * 0.25)}MiB"
+}` : `// WARNING: memory_limiter DISABLED! (Pod RAM: ${gw.memLimitMb || 1024}MiB)`}${gw.spanMetrics ? `
 
 otelcol.connector.spanmetrics "red" {
   // order: ${gw.spanMetricsOrder === 'before_tail' ? 'BEFORE tail_sampling (accurate RED)' : 'AFTER tail_sampling (SAMPLING BIAS!)'}

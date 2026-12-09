@@ -759,6 +759,7 @@ class AlloyOpsGame {
       addSegmented('Traffic Waveform', [{ v: 'steady', l: 'STEADY' }, { v: 'sine', l: 'SINE' }, { v: 'burst', l: 'BURST' }, { v: 'flash', l: 'FLASH' }], () => w.pattern, (v) => { w.pattern = v; }, 'Burst/Flash modes stress unbounded send_batch_max_size and queues.');
     } else if (id === 'collector') {
       addStepper('Replicas ($25/ea)', () => c.collector.replicas, (v) => { c.collector.replicas = v; }, 1, 8, 'x', 'Edge otelcol-agent DaemonSet / Collector capacity.');
+      addSegmented('Pod RAM (limit_mib)', [{ v: 512, l: '512M' }, { v: 1024, l: '1G' }, { v: 2048, l: '2G' }, { v: 4096, l: '4G' }], () => c.collector.memLimitMb, (v) => { c.collector.memLimitMb = v; }, 'Per-pod memory_limiter limit_mib (spike_limit = 25%, K8s container limit ~1.25x). Higher RAM absorbs bursts (+$8/$18/$35 per replica).');
       addSegmented('OTLP Protocol', [{ v: 'otlp_grpc', l: 'OTLP/gRPC' }, { v: 'otlp_http', l: 'OTLP/HTTP' }], () => c.collector.protocol, (v) => { c.collector.protocol = v; }, 'gRPC (:4317) multiplexes HTTP/2 (watch L4 TCP pinning & 4 MiB limit); HTTP (:4318) uses 413 body limits.');
       addToggle('loadbalancing Exporter ($10)', () => c.collector.loadBalanceExporter, (v) => { c.collector.loadBalanceExporter = v; }, 'Routes spans by traceID directly to Gateway pods - fixes HTTP/2 pinning & Tail Sampling affinity.');
       addSegmented('send_batch_size', [{ v: 256, l: '256' }, { v: 1024, l: '1k' }, { v: 4096, l: '4k' }, { v: 16384, l: '16k' }], () => c.collector.batchSize, (v) => { c.collector.batchSize = v; }, 'Target items per batch; larger batches reduce RPS.');
@@ -795,6 +796,7 @@ class AlloyOpsGame {
       }
     } else if (id === 'gateway') {
       addStepper('Replicas ($35/ea)', () => c.gateway.replicas, (v) => { c.gateway.replicas = v; }, 1, 8, 'x', 'Gateway Collector pool (check Pod Load Balance bars for HTTP/2 pinning!).');
+      addSegmented('Pod RAM (limit_mib)', [{ v: 512, l: '512M' }, { v: 1024, l: '1G' }, { v: 2048, l: '2G' }, { v: 4096, l: '4G' }], () => c.gateway.memLimitMb, (v) => { c.gateway.memLimitMb = v; }, 'Per-pod RAM for tail_sampling trace buffers & cardinality maps (-$6 at 512M, +$12 at 2G, +$28 at 4G per replica).');
       addToggle('Clustering / traceID Affinity ($15)', () => c.gateway.clustering, (v) => { c.gateway.clustering = v; }, 'Coordinates trace-ID routing across Gateway replicas for 100% error trace assembly.');
       addToggle('memory_limiter', () => c.gateway.memoryLimiter, (v) => { c.gateway.memoryLimiter = v; }, 'Guards Gateway RAM during tail_sampling bursts & cardinality spikes.');
       addToggle('spanmetrics Connector ($10)', () => c.gateway.spanMetrics, (v) => { c.gateway.spanMetrics = v; }, 'Derives RED metrics + Exemplars from traces (watch Mimir series if cardinality is unscrubbed!).');
@@ -814,6 +816,7 @@ class AlloyOpsGame {
       addSegmented('Export Compression', [{ v: 'none', l: 'NONE' }, { v: 'gzip', l: 'GZIP' }, { v: 'zstd', l: 'ZSTD' }], () => c.gateway.compression, (v) => { c.gateway.compression = v; }, 'Compresses traffic forwarded to Ingester / LGTM+P.');
     } else if (id === 'ingester') {
       addStepper('Replicas ($35/ea)', () => c.ingester.replicas, (v) => { c.ingester.replicas = v; }, 1, 8, 'x', 'Parallel remote_write & OTLP exporter tier.');
+      addSegmented('Pod RAM (limit_mib)', [{ v: 512, l: '512M' }, { v: 1024, l: '1G' }, { v: 2048, l: '2G' }, { v: 4096, l: '4G' }], () => c.ingester.memLimitMb, (v) => { c.ingester.memLimitMb = v; }, 'Per-pod memory_limiter limit_mib for WAL replay & retry queues (-$6 at 512M, +$12 at 2G, +$28 at 4G per replica).');
       addSegmented('file_storage WAL Buffer', [{ v: 1500, l: '1.5k' }, { v: 5000, l: '5k' }, { v: 15000, l: '15k' }, { v: 50000, l: '50k' }], () => c.ingester.walBuffer, (v) => { c.ingester.walBuffer = v; }, 'Disk-backed sending_queue absorbing 503 brownouts cleanly.');
       addToggle('Loki Disk WAL ($5, Alloy v1.8+)', () => c.ingester.lokiWal, (v) => { c.ingester.lokiWal = v; }, 'Native Grafana Alloy loki.write WAL. Without it, logs drop immediately during Loki 503 brownouts.');
       addToggle('OTLP file_storage WAL', () => c.ingester.otlpFileWal, (v) => { c.ingester.otlpFileWal = v; }, 'Persists OTLP sending_queue (traces, profiles, metrics) to disk across restarts.');

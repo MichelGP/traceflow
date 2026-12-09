@@ -60,11 +60,11 @@ export class AlloyPipelineSim {
 
   _makeNodes() {
     return {
-      workload:  { id: 'workload',  health: 'ok', load: 0, mem: 0, queue: 0, queueCap: 1, oomTimer: 0, errCode: '', errRate: 0, rps: 0, mbSec: 0, diag: '' },
-      collector: { id: 'collector', health: 'ok', load: 0, mem: 0, queue: 0, queueCap: 4000, oomTimer: 0, errCode: '', errRate: 0, rps: 0, mbSec: 0, diag: '' },
-      nginx:     { id: 'nginx',     health: 'ok', load: 0, mem: 0, queue: 0, queueCap: 1, oomTimer: 0, errCode: '', errRate: 0, rps: 0, mbSec: 0, diag: '' },
-      gateway:   { id: 'gateway',   health: 'ok', load: 0, mem: 0, queue: 0, queueCap: 4000, oomTimer: 0, errCode: '', errRate: 0, rps: 0, mbSec: 0, podLoads: [0, 0], pinned: false, spanMetricsBias: false, diag: '' },
-      ingester:  { id: 'ingester',  health: 'ok', load: 0, mem: 0, queue: 0, queueCap: 15000, oomTimer: 0, errCode: '', errRate: 0, rps: 0, mbSec: 0, retryAmp: 1, retryRps: 0, diag: '' },
+      workload:  { id: 'workload',  health: 'ok', load: 0, mem: 0, memMb: 0, memLimitMb: 0, queue: 0, queueCap: 1, oomTimer: 0, errCode: '', errRate: 0, rps: 0, mbSec: 0, diag: '' },
+      collector: { id: 'collector', health: 'ok', load: 0, mem: 0, memMb: 0, memLimitMb: 512, queue: 0, queueCap: 4000, oomTimer: 0, errCode: '', errRate: 0, rps: 0, mbSec: 0, diag: '' },
+      nginx:     { id: 'nginx',     health: 'ok', load: 0, mem: 0, memMb: 0, memLimitMb: 0, queue: 0, queueCap: 1, oomTimer: 0, errCode: '', errRate: 0, rps: 0, mbSec: 0, diag: '' },
+      gateway:   { id: 'gateway',   health: 'ok', load: 0, mem: 0, memMb: 0, memLimitMb: 1024, queue: 0, queueCap: 4000, oomTimer: 0, errCode: '', errRate: 0, rps: 0, mbSec: 0, podLoads: [0, 0], pinned: false, spanMetricsBias: false, diag: '' },
+      ingester:  { id: 'ingester',  health: 'ok', load: 0, mem: 0, memMb: 0, memLimitMb: 1024, queue: 0, queueCap: 15000, oomTimer: 0, errCode: '', errRate: 0, rps: 0, mbSec: 0, retryAmp: 1, retryRps: 0, diag: '' },
       mimir:     { id: 'mimir',     health: 'ok', load: 0, mem: 0, queue: 0, queueCap: 1, oomTimer: 0, errCode: '', errRate: 0, activeSeries: 0, brownout: false, diag: '' },
       loki:      { id: 'loki',      health: 'ok', load: 0, mem: 0, queue: 0, queueCap: 1, oomTimer: 0, errCode: '', errRate: 0, activeStreams: 0, brownout: false, diag: '' },
       tempo:     { id: 'tempo',     health: 'ok', load: 0, mem: 0, queue: 0, queueCap: 1, oomTimer: 0, errCode: '', errRate: 0, spansSec: 0, brownout: false, diag: '' },
@@ -186,18 +186,20 @@ export class AlloyPipelineSim {
   computeCost() {
     const c = this.cfg;
     const t = this.topology;
+    const colRamDelta = { 512: 0, 1024: 8, 2048: 18, 4096: 35 }[c.collector.memLimitMb] ?? 0;
+    const midRamDelta = (mb) => ({ 512: -6, 1024: 0, 2048: 12, 4096: 28 }[mb] ?? 0);
     let cost = 0;
     if (t.collector) {
-      cost += c.collector.replicas * 25 + (c.collector.walEnabled ? 15 : 0) + (c.collector.queueSize >= 12000 ? 15 : 0) + (c.collector.loadBalanceExporter ? 10 : 0);
+      cost += c.collector.replicas * (25 + colRamDelta) + (c.collector.walEnabled ? 15 : 0) + (c.collector.queueSize >= 12000 ? 15 : 0) + (c.collector.loadBalanceExporter ? 10 : 0);
     }
     if (t.nginx) {
       cost += c.nginx.workers * 18 + (c.nginx.clientMaxBodyMb >= 16 ? 8 : 0);
     }
     if (t.gateway) {
-      cost += c.gateway.replicas * 35 + (c.gateway.clustering ? 15 : 0) + (c.gateway.tailSampling ? 20 : 0) + (c.gateway.spanMetrics ? 10 : 0) + (c.gateway.serviceGraph ? 8 : 0);
+      cost += c.gateway.replicas * (35 + midRamDelta(c.gateway.memLimitMb)) + (c.gateway.clustering ? 15 : 0) + (c.gateway.tailSampling ? 20 : 0) + (c.gateway.spanMetrics ? 10 : 0) + (c.gateway.serviceGraph ? 8 : 0);
     }
     if (t.ingester) {
-      cost += c.ingester.replicas * 35 + (c.ingester.walBuffer >= 50000 ? 25 : (c.ingester.walBuffer >= 15000 ? 12 : 0)) + (c.ingester.lokiWal ? 5 : 0);
+      cost += c.ingester.replicas * (35 + midRamDelta(c.ingester.memLimitMb)) + (c.ingester.walBuffer >= 50000 ? 25 : (c.ingester.walBuffer >= 15000 ? 12 : 0)) + (c.ingester.lokiWal ? 5 : 0);
     }
     return cost;
   }
@@ -423,6 +425,8 @@ export class AlloyPipelineSim {
     if (!topo.collector) {
       nd.collector.load = 0;
       nd.collector.mem = 0;
+      nd.collector.memMb = 0;
+      nd.collector.memLimitMb = col.memLimitMb || 512;
       nd.collector.queue = 0;
       nd.collector.diag = 'Edge Collector BYPASSED - workloads emit directly downstream.';
     } else {
@@ -447,12 +451,17 @@ export class AlloyPipelineSim {
       const colCapItems = col.replicas * 28000 / (compCpuPenalty * procOverhead);
       nd.collector.queueCap = col.walEnabled ? col.queueSize * 12 : col.queueSize * 2;
 
+      // Real-world per-pod MiB demand vs configured pod limit_mib (default 512 MiB).
       // Misordered memory_limiter (placed AFTER batch) lets burst RAM overshoot!
+      const colLimitMb = Math.max(256, col.memLimitMb || 512);
       const misorderBurst = (col.memoryLimiter && !col.memLimiterFirst) ? 0.28 : 0;
       const colCardMem = Math.max(0, (colCardMult - 1) * 0.14) / Math.max(1, col.replicas * 0.5);
       const colQueueMem = col.walEnabled ? (nd.collector.queue / nd.collector.queueCap) * 0.25 : (nd.collector.queue / nd.collector.queueCap) * 0.75;
-      const colTargetMem = Math.min(1.45, (colInTotal / Math.max(1, colCapItems)) * 0.66 + colCardMem + colQueueMem + misorderBurst);
+      const colDemandMb = ((colInTotal / Math.max(1, colCapItems)) * 0.66 + colCardMem + colQueueMem + misorderBurst) * 512;
+      const colTargetMem = Math.min(1.45, colDemandMb / colLimitMb);
       nd.collector.mem += (colTargetMem - nd.collector.mem) * Math.min(1, dt * 4);
+      nd.collector.memLimitMb = colLimitMb;
+      nd.collector.memMb = Math.round(nd.collector.mem * colLimitMb);
       nd.collector.load = Math.min(1.3, colInTotal / Math.max(1, colCapItems));
 
       colDroppedUseful = colHeadDroppedErr;
@@ -460,7 +469,7 @@ export class AlloyPipelineSim {
 
       if (nd.collector.oomTimer > 0) {
         nd.collector.errCode = 'OOMKILL';
-        nd.collector.diag = 'Collector OOMKilled! Enable memory_limiter (1st processor), scale replicas, or scrub cardinality.';
+        nd.collector.diag = `Collector OOMKilled (${nd.collector.memMb}/${colLimitMb} MiB/pod)! Enable memory_limiter (1st proc), raise Pod RAM, scale replicas, or scrub cardinality.`;
         colDroppedUseful = colMetrics + rawUsefulLogs + rawErrorTraces + rawSlowTraces + rawOkTraces + colProfiles;
         nd.collector.errRate = colDroppedUseful;
       } else if ((!col.memoryLimiter || !col.memLimiterFirst) && nd.collector.mem > 1.06) {
@@ -468,8 +477,8 @@ export class AlloyPipelineSim {
         nd.collector.queue = 0;
         nd.collector.errCode = 'OOMKILL';
         this._pushAlert('crit', !col.memoryLimiter
-          ? 'otel-collector OOMKilled! RAM hit 100% without memory_limiter.'
-          : 'otel-collector OOMKilled! memory_limiter was misordered after batch!');
+          ? `otel-collector OOMKilled (${nd.collector.memMb}/${colLimitMb} MiB) without memory_limiter!`
+          : `otel-collector OOMKilled (${nd.collector.memMb}/${colLimitMb} MiB) - memory_limiter misordered after batch!`);
         this._spawnDropSparks('collector', 14);
         colDroppedUseful = colMetrics + rawUsefulLogs + rawErrorTraces + rawSlowTraces + rawOkTraces + colProfiles;
         nd.collector.errRate = colDroppedUseful;
@@ -486,8 +495,8 @@ export class AlloyPipelineSim {
           nd.collector.errCode = col.memoryLimiter ? 'MEM_LIM' : 'Q_FULL';
           nd.collector.errRate += overflow;
           nd.collector.diag = col.memoryLimiter
-            ? 'memory_limiter refusing overflow - scale Collectors, enable file_storage WAL, or filter DEBUG/cardinality.'
-            : 'Collector sending_queue full - increase queue/WAL or scale replicas.';
+            ? `memory_limiter refusing overflow (${nd.collector.memMb}/${colLimitMb} MiB/pod) - raise Pod RAM, scale Collectors, enable WAL, or filter noise.`
+            : `Collector sending_queue full (${nd.collector.memMb}/${colLimitMb} MiB/pod) - increase queue/WAL or scale replicas.`;
         }
         nd.collector.queue = remain;
         colOutTotal = sendNow / dt;
@@ -688,12 +697,16 @@ export class AlloyPipelineSim {
       const gwCapItems = (gw.replicas * 27000) / (imbalanceMult * tailCpuCost);
       nd.gateway.queueCap = gw.replicas * 3000;
 
+      const gwLimitMb = Math.max(256, gw.memLimitMb || 1024);
       const gwCardMem = Math.max(0, (gwCardMult - 1) * 0.16) / Math.max(1, gw.replicas * 0.6);
       const tailBufferMem = gw.tailSampling
         ? Math.min(0.48, ((t2Err + t2Slow + t2Ok) * gw.decisionWaitS) / Math.max(1, gw.replicas * 260000))
         : 0;
-      const gwTargetMem = Math.min(1.5, (gwInTotal / Math.max(1, gwCapItems)) * 0.70 + gwCardMem + tailBufferMem + (nd.gateway.queue / nd.gateway.queueCap) * 0.42);
+      const gwDemandMb = ((gwInTotal / Math.max(1, gwCapItems)) * 0.70 + gwCardMem + tailBufferMem + (nd.gateway.queue / nd.gateway.queueCap) * 0.42) * 1024;
+      const gwTargetMem = Math.min(1.5, gwDemandMb / gwLimitMb);
       nd.gateway.mem += (gwTargetMem - nd.gateway.mem) * Math.min(1, dt * 4);
+      nd.gateway.memLimitMb = gwLimitMb;
+      nd.gateway.memMb = Math.round(nd.gateway.mem * gwLimitMb);
       nd.gateway.load = Math.min(1.4, gwInTotal / Math.max(1, gwCapItems));
 
       const podLoads = [];
@@ -716,7 +729,7 @@ export class AlloyPipelineSim {
 
       if (nd.gateway.oomTimer > 0) {
         nd.gateway.errCode = 'OOMKILL';
-        nd.gateway.diag = 'Gateway OOMKilled! Enable memory_limiter, fix HTTP/2 pinning, lower decision_wait, or scrub cardinality.';
+        nd.gateway.diag = `Gateway OOMKilled (${nd.gateway.memMb}/${gwLimitMb} MiB/pod)! Enable memory_limiter, raise Pod RAM, fix HTTP/2 pinning, or lower decision_wait.`;
         gwDroppedUseful += gwMetrics + l2Useful + gwErrTraces + gwSlowTraces + gwOkTraces + gwProfiles;
         nd.gateway.errRate = gwInTotal;
         gwOutScale = 0;
@@ -724,7 +737,7 @@ export class AlloyPipelineSim {
         nd.gateway.oomTimer = 4.5;
         nd.gateway.queue = 0;
         nd.gateway.errCode = 'OOMKILL';
-        this._pushAlert('crit', 'otel-gateway OOMKilled! Enable memory_limiter & check HTTP/2 pinning / cardinality.');
+        this._pushAlert('crit', `otel-gateway OOMKilled (${nd.gateway.memMb}/${gwLimitMb} MiB)! Enable memory_limiter or raise Pod RAM.`);
         this._spawnDropSparks('gateway', 16);
         gwDroppedUseful += gwMetrics + l2Useful + gwErrTraces + gwSlowTraces + gwOkTraces + gwProfiles;
         nd.gateway.errRate = gwInTotal;
@@ -871,14 +884,18 @@ export class AlloyPipelineSim {
         this._spawnRetryArc();
       }
 
+      const ingLimitMb = Math.max(256, ing.memLimitMb || 1024);
       const ingWorkLoad = (ingInTotal * nd.ingester.retryAmp) / Math.max(1, ingCapItems);
-      const ingTargetMem = Math.min(1.5, ingWorkLoad * 0.65 + (nd.ingester.queue / Math.max(1, nd.ingester.queueCap)) * (ing.otlpFileWal ? 0.22 : 0.55) + (gwCardMult > 2 ? 0.15 : 0));
+      const ingDemandMb = (ingWorkLoad * 0.65 + (nd.ingester.queue / Math.max(1, nd.ingester.queueCap)) * (ing.otlpFileWal ? 0.22 : 0.55) + (gwCardMult > 2 ? 0.15 : 0)) * 1024;
+      const ingTargetMem = Math.min(1.5, ingDemandMb / ingLimitMb);
       nd.ingester.mem += (ingTargetMem - nd.ingester.mem) * Math.min(1, dt * 3.5);
+      nd.ingester.memLimitMb = ingLimitMb;
+      nd.ingester.memMb = Math.round(nd.ingester.mem * ingLimitMb);
       nd.ingester.load = Math.min(1.4, ingWorkLoad);
 
       if (nd.ingester.oomTimer > 0) {
         nd.ingester.errCode = 'OOMKILL';
-        nd.ingester.diag = 'Ingester OOMKilled! Enable memory_limiter, fix retry storms, or enable disk WAL.';
+        nd.ingester.diag = `Ingester OOMKilled (${nd.ingester.memMb}/${ingLimitMb} MiB/pod)! Enable memory_limiter, raise Pod RAM, fix retry storms, or enable disk WAL.`;
         ingDroppedUseful = m3 + l3Useful + t3Err + t3Slow + t3Ok + p3;
         nd.ingester.errRate = ingInTotal;
       } else if (!ing.memoryLimiter && nd.ingester.mem > 1.05) {
@@ -886,7 +903,7 @@ export class AlloyPipelineSim {
         // Disk WAL preserves queued data across restarts; RAM-only queue loses it!
         nd.ingester.queue *= ing.otlpFileWal ? 0.72 : 0.15;
         nd.ingester.errCode = 'OOMKILL';
-        this._pushAlert('crit', 'Ingester OOMKilled under load/retry pressure!');
+        this._pushAlert('crit', `Ingester OOMKilled (${nd.ingester.memMb}/${ingLimitMb} MiB) under load/retry pressure!`);
         this._spawnDropSparks('ingester', 16);
         ingDroppedUseful = m3 + l3Useful + t3Err + t3Slow + t3Ok + p3;
         nd.ingester.errRate = ingInTotal;

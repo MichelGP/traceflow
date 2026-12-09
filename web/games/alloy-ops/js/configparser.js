@@ -177,6 +177,17 @@ export function parseAndApplyConfig(rawText, sim) {
     c.gateway.memoryLimiter = hasMemLim;
     applied.push(`memory_limiter = ${hasMemLim ? 'ON' : 'OFF'}`);
     if (!hasMemLim) warnings.push('Missing otelcol.processor.memory_limiter (OOMKill risk under spikes!).');
+    const alloyMemM = txt.match(/\blimit\s*=\s*"(\d+)\s*(MiB|GiB|MB|GB)"/i);
+    if (alloyMemM) {
+      let mb = Number(alloyMemM[1]);
+      if (/^g/i.test(alloyMemM[2])) mb *= 1024;
+      const snapped = snapOption(mb, [512, 1024, 2048, 4096]);
+      c.collector.memLimitMb = snapped;
+      c.gateway.memLimitMb = snapped;
+      c.ingester.memLimitMb = snapped;
+      applied.push(`pod limit_mib = ${snapped} MiB`);
+      if (mb < 512) warnings.push(`memory_limiter limit (${mb} MiB) is very tight (<512 MiB) - high OOM risk.`);
+    }
 
     if (/labeldrop|delete_key/i.test(txt)) {
       c.collector.dropHighCard = true;
@@ -319,6 +330,16 @@ export function parseAndApplyConfig(rawText, sim) {
       c.collector.memLimiterFirst = true;
     }
     applied.push(`memory_limiter = ON (first: ${c.collector.memLimiterFirst ? 'yes' : 'NO - MISORDERED'})`);
+    const otelMemM = txt.match(/\blimit_mib\s*:\s*(\d+)/i);
+    if (otelMemM) {
+      const mb = Number(otelMemM[1]);
+      const snapped = snapOption(mb, [512, 1024, 2048, 4096]);
+      c.collector.memLimitMb = snapped;
+      c.gateway.memLimitMb = snapped;
+      c.ingester.memLimitMb = snapped;
+      applied.push(`pod limit_mib = ${snapped} MiB`);
+      if (mb < 512) warnings.push(`memory_limiter limit_mib (${mb} MiB) is very tight (<512 MiB) - high OOM risk.`);
+    }
   } else {
     applied.push('memory_limiter = OFF');
     warnings.push('memory_limiter not found - Collector pods risk OOMKill under bursts.');

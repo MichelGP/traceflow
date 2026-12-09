@@ -30,6 +30,14 @@ const LINKS = [
   ['pyroscope', 'grafana'],
 ];
 
+function fmtRamPair(usedMb, limitMb) {
+  const limNum = Math.max(256, Math.round(limitMb || 512));
+  const usedNum = Math.max(0, Math.round(usedMb || 0));
+  const lim = limNum >= 1024 ? `${(limNum / 1024).toFixed(0)}G` : `${limNum}M`;
+  const used = usedNum >= 1024 ? `${(usedNum / 1024).toFixed(1)}G` : `${usedNum}M`;
+  return `${used}/${lim}`;
+}
+
 export class AlloyOpsRenderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -463,8 +471,9 @@ export class AlloyOpsRenderer {
       ];
       this._drawChips(ctx, bx, y + box.h - 19, bw, chips);
     } else if (id === 'gateway') {
-      // Gateway shows RAM + Queue + LIVE Per-Pod Load Distribution Bars (dramatically visualizes HTTP/2 Pinning!)
-      this._drawBar(ctx, bx, cy, bw, 'RAM', node.mem, node.mem > 0.9 ? '#f43f5e' : (node.mem > 0.72 ? '#f59e0b' : '#38bdf8'));
+      // Gateway shows RAM (exact MiB/GiB) + Queue + LIVE Per-Pod Load Distribution Bars
+      const gwLim = node.memLimitMb || sim.cfg.gateway.memLimitMb || 1024;
+      this._drawBar(ctx, bx, cy, bw, 'RAM', node.mem, node.mem > 0.9 ? '#f43f5e' : (node.mem > 0.72 ? '#f59e0b' : '#38bdf8'), fmtRamPair(node.memMb, gwLim));
       cy += 22;
       this._drawBar(ctx, bx, cy, bw, 'QUE', node.queue / Math.max(1, node.queueCap), (node.queue / Math.max(1, node.queueCap)) > 0.8 ? '#f43f5e' : '#22d3ee');
       cy += 22;
@@ -500,8 +509,10 @@ export class AlloyOpsRenderer {
       ].filter(Boolean);
       this._drawChips(ctx, bx, y + box.h - 19, bw, chips);
     } else {
-      // Collector / Ingester: RAM + WAL/Queue + Detail + Chips
-      this._drawBar(ctx, bx, cy, bw, 'RAM', node.mem, node.mem > 0.9 ? '#f43f5e' : (node.mem > 0.72 ? '#f59e0b' : '#38bdf8'));
+      // Collector / Ingester: RAM (exact MiB/GiB) + WAL/Queue + Detail + Chips
+      const defLim = id === 'collector' ? (sim.cfg.collector.memLimitMb || 512) : (sim.cfg.ingester.memLimitMb || 1024);
+      const limMb = node.memLimitMb || defLim;
+      this._drawBar(ctx, bx, cy, bw, 'RAM', node.mem, node.mem > 0.9 ? '#f43f5e' : (node.mem > 0.72 ? '#f59e0b' : '#38bdf8'), fmtRamPair(node.memMb, limMb));
       cy += 22;
       const qFrac = node.queue / Math.max(1, node.queueCap);
       const qLabel = id === 'ingester' ? 'WAL' : (id === 'collector' && sim.cfg.collector.walEnabled ? 'WAL' : 'QUE');
@@ -665,7 +676,7 @@ export class AlloyOpsRenderer {
     ctx.restore();
   }
 
-  _drawBar(ctx, x, y, w, label, frac, color) {
+  _drawBar(ctx, x, y, w, label, frac, color, valueText = null) {
     const f = Math.max(0, Math.min(1, frac));
     ctx.fillStyle = '#94a3b8';
     ctx.font = '700 8.5px ui-monospace, monospace';
@@ -673,7 +684,7 @@ export class AlloyOpsRenderer {
     ctx.fillText(label, x, y + 7);
     ctx.textAlign = 'right';
     ctx.fillStyle = f > 0.85 ? '#fb7185' : '#cbd5e1';
-    ctx.fillText(`${Math.round(frac * 100)}%`, x + w, y + 7);
+    ctx.fillText(valueText ?? `${Math.round(frac * 100)}%`, x + w, y + 7);
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.95)';
     ctx.beginPath();
