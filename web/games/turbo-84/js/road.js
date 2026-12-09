@@ -222,26 +222,36 @@ function lerpHex(a, b, t) {
   return `rgb(${r},${g},${bl})`;
 }
 
+const STATIC_ZONES = ZONES.map((z, idx) => ({ ...z, isCity: idx === 1 }));
+const BLEND_LEN = 70;
+const TRANSITION_PAL_CACHE = new Array(ZONES.length * BLEND_LEN);
+
 export function getBlendedPalette(absSegIdx) {
-  const rawZone = Math.floor(absSegIdx / CHECKPOINT_SEGS);
-  const inZone = absSegIdx % CHECKPOINT_SEGS;
+  const safeIdx = Math.max(0, absSegIdx | 0);
+  const rawZone = Math.floor(safeIdx / CHECKPOINT_SEGS);
+  const inZone = safeIdx % CHECKPOINT_SEGS;
   const zA = rawZone % ZONES.length;
-  const blendLen = 70;
-  if (inZone >= CHECKPOINT_SEGS - blendLen) {
-    const t = (inZone - (CHECKPOINT_SEGS - blendLen)) / blendLen;
-    const zB = (rawZone + 1) % ZONES.length;
-    const a = PARSED_ZONES[zA];
-    const b = PARSED_ZONES[zB];
-    const pal = {
-      name: ZONES[zA].name,
-      rain: ZONES[zA].rain || (t > 0.5 && ZONES[zB].rain),
-      night: ZONES[zA].night || (t > 0.5 && ZONES[zB].night),
-      isCity: zA === 1 || (t > 0.5 && zB === 1),
-    };
-    for (const k of Object.keys(a)) pal[k] = lerpHex(a[k], b[k], t);
-    return pal;
+  if (inZone < CHECKPOINT_SEGS - BLEND_LEN) {
+    return STATIC_ZONES[zA];
   }
-  return { ...ZONES[zA], isCity: zA === 1 };
+  const step = inZone - (CHECKPOINT_SEGS - BLEND_LEN);
+  const cacheKey = zA * BLEND_LEN + step;
+  const cached = TRANSITION_PAL_CACHE[cacheKey];
+  if (cached) return cached;
+
+  const t = step / BLEND_LEN;
+  const zB = (rawZone + 1) % ZONES.length;
+  const a = PARSED_ZONES[zA];
+  const b = PARSED_ZONES[zB];
+  const pal = {
+    name: ZONES[zA].name,
+    rain: ZONES[zA].rain || (t > 0.5 && ZONES[zB].rain),
+    night: ZONES[zA].night || (t > 0.5 && ZONES[zB].night),
+    isCity: zA === 1 || (t > 0.5 && zB === 1),
+  };
+  for (const k of Object.keys(a)) pal[k] = lerpHex(a[k], b[k], t);
+  TRANSITION_PAL_CACHE[cacheKey] = pal;
+  return pal;
 }
 
 function easeIn(a, b, pct) { return a + (b - a) * pct * pct; }

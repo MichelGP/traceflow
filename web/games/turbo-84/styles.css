@@ -112,9 +112,9 @@ body.crt-on .stage-wrap::after {
   background: rgba(8, 4, 28, 0.74); border: 1px solid rgba(56, 189, 248, 0.3);
 }
 .eq-bars span {
-  width: 3px; height: 20%; border-radius: 2px;
+  width: 3px; height: 100%; border-radius: 2px;
   background: linear-gradient(180deg, #f43f8e, #facc15, #22d3ee);
-  transition: height 0.05s linear;
+  transform-origin: bottom; transform: scaleY(0.2); will-change: transform;
 }
 .rival-chip {
   font-family: var(--mono); font-size: 10px; font-weight: 900; letter-spacing: 0.08em;
@@ -133,9 +133,9 @@ body.crt-on .stage-wrap::after {
 .nitro-lbl { font-family: var(--mono); font-size: 10px; font-weight: 900; color: var(--cyan); }
 .nitro-bar { width: 78px; height: 8px; border-radius: 99px; background: rgba(15, 23, 42, 0.9); overflow: hidden; }
 .nitro-fill {
-  width: 0%; height: 100%;
+  width: 100%; height: 100%;
   background: linear-gradient(90deg, #22d3ee, #e879f9, #facc15);
-  transition: width 0.08s linear;
+  transform-origin: left; transform: scaleX(0); will-change: transform;
 }
 .zone-chip {
   font-family: var(--mono); font-size: 10px; font-weight: 900; letter-spacing: 0.14em;

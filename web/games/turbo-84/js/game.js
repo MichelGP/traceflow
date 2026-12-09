@@ -20,7 +20,7 @@ const PREFS_KEY = 'traceflow-turbo84:prefs:v2';
 class Turbo84Game {
   constructor() {
     this.canvas = document.getElementById('t84-canvas');
-    this.ctx = this.canvas.getContext('2d');
+    this.ctx = this.canvas.getContext('2d', { alpha: false });
     this.audio = new TurboAudio();
     this.road = new EndlessRoad();
 
@@ -89,8 +89,18 @@ class Turbo84Game {
     this.popups = [];
     this.calloutTimer = null;
 
+    this.curFov = 96;
+    this.smoothCamY = null;
+    this.smoothSteer = 0;
+    this.smoothDt = 1 / 60;
+    this._hudAccum = 0;
+    this._hudCache = { eq: [] };
+    this._drawSegs = [];
+    this._carsBySeg = new Map();
+    this._carListPool = [];
+
     this.keys = { left: false, right: false, brake: false, nitro: false };
-    this.touchDrag = { active: false, id: null, startX: 0, startPlayerX: 0 };
+    this.touchDrag = { active: false, id: null, startX: 0, startPlayerX: 0, targetX: 0 };
 
     this._cacheDom();
     this._buildGaragePickers();
@@ -311,13 +321,12 @@ class Turbo84Game {
       this.touchDrag.id = e.pointerId;
       this.touchDrag.startX = e.clientX;
       this.touchDrag.startPlayerX = this.playerX;
+      this.touchDrag.targetX = this.playerX;
     });
     this.canvas.addEventListener('pointermove', (e) => {
       if (!this.touchDrag.active || e.pointerId !== this.touchDrag.id || this.state !== 'playing') return;
       const dx = (e.clientX - this.touchDrag.startX) / Math.max(120, Math.min(240, this.viewW * 0.46));
-      const target = Math.max(-1.58, Math.min(1.58, this.touchDrag.startPlayerX + dx));
-      this.visualSteer = Math.max(-1, Math.min(1, (target - this.playerX) * 5.0));
-      this.playerX = target;
+      this.touchDrag.targetX = Math.max(-1.58, Math.min(1.58, this.touchDrag.startPlayerX + dx));
     });
     const endDrag = (e) => {
       if (this.touchDrag.active && e.pointerId === this.touchDrag.id) {
@@ -396,6 +405,12 @@ class Turbo84Game {
     this.shake = 0;
     this.particles = [];
     this.popups = [];
+    this.curFov = 96;
+    this.smoothCamY = null;
+    this.smoothSteer = 0;
+    this._hudAccum = 1;
+    this._hudCache = { eq: [] };
+    this.touchDrag.active = false;
     this.scoreSubmitted = false;
     clearScoreFeedback(this.dom.scoreForm);
 
@@ -483,6 +498,26 @@ class Turbo84Game {
   }
 
   _step(rawDt) {
+    const damp = (rate, stepDt) => 1 - Math.exp(-rate * stepDt);
+
+    // Smooth camera FOV & hill height across boosts and crests
+    const targetFov = this.state === 'playing'
+      ? (this.nitroActive ? 110 : (this.driftBoostTimer > 0 ? 104 : (this.slipstream > 0.35 ? 100 : 96)))
+      : 96;
+    this.curFov += (targetFov - this.curFov) * damp(7.5, rawDt);
+
+    const camBaseSeg = this.road.segmentByZ(this.playerZ);
+    const camPct = (this.playerZ % SEG_LEN) / SEG_LEN;
+    const targetPlayerY = camBaseSeg.p1.world.y + (camBaseSeg.p2.world.y - camBaseSeg.p1.world.y) * camPct;
+    if (this.smoothCamY === null) {
+      this.smoothCamY = targetPlayerY;
+    } else {
+      this.smoothCamY += (targetPlayerY - this.smoothCamY) * damp(14, rawDt);
+      const dy = this.smoothCamY - targetPlayerY;
+      if (dy > 180) this.smoothCamY = targetPlayerY + 180;
+      else if (dy < -180) this.smoothCamY = targetPlayerY - 180;
+    }
+
     // Dramatic Clutch Slow-Mo scaling!
     if (this.slowMoTimer > 0) this.slowMoTimer = Math.max(0, this.slowMoTimer - rawDt);
     const dt = this.slowMoTimer > 0 ? rawDt * 0.36 : rawDt;
@@ -505,10 +540,19 @@ class Turbo84Game {
       if (this.popups[i].life <= 0) this.popups.splice(i, 1);
     }
 
-    // Update live EQ visualizer bars
-    const eq = this.audio.getEQBars(this.dom.eqBars.length);
-    for (let i = 0; i < this.dom.eqBars.length; i++) {
-      this.dom.eqBars[i].style.height = `${Math.round(Math.max(14, eq[i] * 100))}%`;
+    // Throttled GPU-composited EQ visualizer bars (~20 Hz)
+    this._hudAccum += rawDt;
+    const hudTick = this._hudAccum >= 0.05;
+    if (hudTick) {
+      this._hudAccum %= 0.05;
+      const eq = this.audio.getEQBars(this.dom.eqBars.length);
+      for (let i = 0; i < this.dom.eqBars.length; i++) {
+        const q = Math.round(Math.max(0.14, eq[i]) * 50) / 50;
+        if (this._hudCache.eq[i] !== q) {
+          this._hudCache.eq[i] = q;
+          this.dom.eqBars[i].style.transform = `scaleY(${q})`;
+        }
+      }
     }
 
     if (this.state === 'title' || this.state === 'gameover') {
@@ -646,7 +690,7 @@ class Turbo84Game {
     const wantDrift = this.airY <= 2 && speedRatio > 0.48 && absSteer > 0.35 && (brakeDown || Math.abs(curSeg?.curve || 0) > 2.2);
 
     if (wantDrift) {
-      this.driftAngle += (steeringDir * 0.36 - this.driftAngle) * Math.min(1, dt * 8);
+      this.driftAngle += (steeringDir * 0.36 - this.driftAngle) * damp(9, dt);
       this.driftCharge = Math.min(1, this.driftCharge + dt * 0.72);
     } else {
       if (this.driftCharge >= 0.48 && this.airY <= 2) {
@@ -695,25 +739,34 @@ class Turbo84Game {
     this.road.ensureAhead(this.playerZ);
     this.road.updateTraffic(dt, this.playerZ, baseTop);
 
-    // Velocity-damped steering (never twitchy at 275 MPH!)
+    // Frame-rate-independent velocity-damped steering & smooth touch drag
     if (!this.touchDrag.active) {
       const steerDamp = Math.max(0.72, 1.06 - speedRatio * 0.24);
       const driftTurnBonus = wantDrift ? 1.24 : 1.0;
       const steerRate = 2.05 * car.gripMult * steerDamp * driftTurnBonus * Math.min(1, 0.42 + speedRatio * 0.7);
-      this.playerX += steerInput * steerRate * dt;
-      this.visualSteer += (steerInput - this.visualSteer) * Math.min(1, dt * 10);
+      this.smoothSteer += (steerInput - this.smoothSteer) * damp(22, dt);
+      this.playerX += this.smoothSteer * steerRate * dt;
+      this.visualSteer += (this.smoothSteer - this.visualSteer) * damp(11, dt);
     } else {
-      this.visualSteer *= 0.88;
+      const prevX = this.playerX;
+      this.playerX += (this.touchDrag.targetX - this.playerX) * damp(24, dt);
+      const dragVel = dt > 0 ? (this.playerX - prevX) / dt : 0;
+      const targetVis = Math.max(-1, Math.min(1, dragVel * 0.45));
+      this.visualSteer += (targetVis - this.visualSteer) * damp(12, dt);
+      this.smoothSteer = this.visualSteer;
     }
 
     // Centrifugal curve pull (reduced slightly during active grip/drift)
     const curvePull = (curSeg?.curve || 0) * speedRatio * speedRatio * (0.24 / car.gripMult) * (wantDrift ? 0.76 : 1.0) * dt;
     this.playerX -= curvePull;
     this.playerX = Math.max(-1.62, Math.min(1.62, this.playerX));
+    if (this.touchDrag.active) {
+      this.touchDrag.targetX = Math.max(-1.58, Math.min(1.58, this.touchDrag.targetX - curvePull));
+    }
 
     // Smooth camera horizon banking into corners!
     const targetRoll = -(curSeg?.curve || 0) * speedRatio * 0.009;
-    this.horizonRoll += (targetRoll - this.horizonRoll) * Math.min(1, dt * 5);
+    this.horizonRoll += (targetRoll - this.horizonRoll) * damp(5.5, dt);
     this.skyOffset += (curSeg?.curve || 0) * speedRatio * dt * 16;
 
     // Score ticks up continuously
@@ -882,42 +935,80 @@ class Turbo84Game {
     // Update audio engine (with tunnel acoustic echo + fever + off-road rumble!)
     this.audio.updateEngine(speedRatio, driftingVisual, this.nitroActive, !!curSeg?.tunnel, fever, offRoad);
 
-    // Sync HUD
+    // Sync HUD (~20 Hz dirty-checked so DOM updates never cause per-frame reflows)
     const mph = Math.round((this.speed / sc.topSpeed) * sc.mph);
     if (mph > this.topMph) this.topMph = mph;
-    this.dom.hudMph.textContent = String(mph);
-    this.dom.hudScore.textContent = Math.floor(this.score).toLocaleString();
-    this.dom.hudZone.textContent = String(this.zone);
-    this.dom.hudTime.textContent = this.timeLeft.toFixed(1);
-    this.dom.timerBox.classList.toggle('low', this.timeLeft <= 8);
-    this.dom.nitroFill.style.width = `${Math.round(this.nitro)}%`;
-    this.dom.btnNitro.classList.toggle('ready', this.nitro >= 18);
+    if (!hudTick) return;
+
+    const hc = this._hudCache;
+    const mphStr = String(mph);
+    if (hc.mph !== mphStr) { hc.mph = mphStr; this.dom.hudMph.textContent = mphStr; }
+
+    const scoreStr = Math.floor(this.score).toLocaleString();
+    if (hc.score !== scoreStr) { hc.score = scoreStr; this.dom.hudScore.textContent = scoreStr; }
+
+    const zoneStr = String(this.zone);
+    if (hc.zone !== zoneStr) { hc.zone = zoneStr; this.dom.hudZone.textContent = zoneStr; }
+
+    const timeStr = this.timeLeft.toFixed(1);
+    if (hc.time !== timeStr) { hc.time = timeStr; this.dom.hudTime.textContent = timeStr; }
+
+    const low = this.timeLeft <= 8;
+    if (hc.low !== low) { hc.low = low; this.dom.timerBox.classList.toggle('low', low); }
+
+    const nitroScale = Math.round(this.nitro) / 100;
+    if (hc.nitroScale !== nitroScale) {
+      hc.nitroScale = nitroScale;
+      this.dom.nitroFill.style.transform = `scaleX(${nitroScale})`;
+    }
+
+    const nitroReady = this.nitro >= 18;
+    if (hc.nitroReady !== nitroReady) {
+      hc.nitroReady = nitroReady;
+      this.dom.btnNitro.classList.toggle('ready', nitroReady);
+    }
 
     // Status chip (Drift Charge / Slipstream / Fever)
-    if (this.driftCharge >= 0.48) {
-      this.dom.statusChip.textContent = '🔥 RELEASE DRIFT BOOST!';
-      this.dom.statusChip.classList.remove('hidden');
-    } else if (this.slipstream > 0.35) {
-      this.dom.statusChip.textContent = '💨 SLIPSTREAM +25 MPH';
-      this.dom.statusChip.classList.remove('hidden');
-    } else if (this.airY > 10) {
-      this.dom.statusChip.textContent = '🚀 AIRBORNE!';
-      this.dom.statusChip.classList.remove('hidden');
-    } else {
-      this.dom.statusChip.classList.add('hidden');
+    let statusTxt = '';
+    if (this.driftCharge >= 0.48) statusTxt = '🔥 RELEASE DRIFT BOOST!';
+    else if (this.slipstream > 0.35) statusTxt = '💨 SLIPSTREAM +25 MPH';
+    else if (this.airY > 10) statusTxt = '🚀 AIRBORNE!';
+    if (hc.statusTxt !== statusTxt) {
+      hc.statusTxt = statusTxt;
+      if (statusTxt) {
+        this.dom.statusChip.textContent = statusTxt;
+        this.dom.statusChip.classList.remove('hidden');
+      } else {
+        this.dom.statusChip.classList.add('hidden');
+      }
     }
 
     // Rival distance chip
+    let rivalTxt = '';
     if (this.road.rival && this.road.rival.active) {
       const distM = Math.round((this.road.rival.z - playerFrontZ) / 25);
-      this.dom.rivalChip.textContent = distM >= 0 ? `⚔ ${this.road.rival.name} +${distM}m` : `✓ LEADING ${this.road.rival.name} ${Math.abs(distM)}m`;
-      this.dom.rivalChip.classList.remove('hidden');
-    } else {
-      this.dom.rivalChip.classList.add('hidden');
+      rivalTxt = distM >= 0 ? `⚔ ${this.road.rival.name} +${distM}m` : `✓ LEADING ${this.road.rival.name} ${Math.abs(distM)}m`;
+    }
+    if (hc.rivalTxt !== rivalTxt) {
+      hc.rivalTxt = rivalTxt;
+      if (rivalTxt) {
+        this.dom.rivalChip.textContent = rivalTxt;
+        this.dom.rivalChip.classList.remove('hidden');
+      } else {
+        this.dom.rivalChip.classList.add('hidden');
+      }
     }
 
-    this.dom.comboChip.classList.toggle('hidden', this.combo < 1);
-    if (this.combo >= 1) this.dom.comboChip.textContent = fever ? '🔥 OUTRUN FEVER ×10' : `NEAR MISS ×${this.combo}`;
+    const comboTxt = this.combo >= 1 ? (fever ? '🔥 OUTRUN FEVER ×10' : `NEAR MISS ×${this.combo}`) : '';
+    if (hc.comboTxt !== comboTxt) {
+      hc.comboTxt = comboTxt;
+      if (comboTxt) {
+        this.dom.comboChip.textContent = comboTxt;
+        this.dom.comboChip.classList.remove('hidden');
+      } else {
+        this.dom.comboChip.classList.add('hidden');
+      }
+    }
   }
 
   _project(p, camX, camY, camZ, camDepth, halfW, horizonY, projW, projH) {
@@ -926,9 +1017,9 @@ class Turbo84Game {
     p.camera.z = Math.max(1, p.world.z - camZ);
     const scale = camDepth / p.camera.z;
     p.screen.scale = scale;
-    p.screen.x = Math.round(halfW + scale * p.camera.x * projW);
-    p.screen.y = Math.round(horizonY - scale * p.camera.y * projH);
-    p.screen.w = Math.round(scale * (ROAD_W * 0.44) * projW);
+    p.screen.x = halfW + scale * p.camera.x * projW;
+    p.screen.y = horizonY - scale * p.camera.y * projH;
+    p.screen.w = scale * (ROAD_W * 0.44) * projW;
   }
 
   _render() {
@@ -936,15 +1027,15 @@ class Turbo84Game {
     const W = this.viewW;
     const H = this.viewH;
     const halfW = W / 2;
-    const horizonY = Math.round(H * 0.44 + this.airY * 0.16);
+    const horizonY = H * 0.44 + this.airY * 0.16;
     const projW = Math.min(W * 0.5, H * 0.66);
     const projH = H * 0.5;
 
-    const fov = this.nitroActive ? 110 : (this.driftBoostTimer > 0 ? 104 : 96);
-    const camDepth = 1 / Math.tan(((fov / 2) * Math.PI) / 180);
+    const camDepth = 1 / Math.tan(((this.curFov / 2) * Math.PI) / 180);
     const baseSeg = this.road.segmentByZ(this.playerZ);
     const basePercent = (this.playerZ % SEG_LEN) / SEG_LEN;
     const playerY = baseSeg.p1.world.y + (baseSeg.p2.world.y - baseSeg.p1.world.y) * basePercent;
+    const camY = (this.smoothCamY !== null ? this.smoothCamY : playerY) + CAMERA_H + this.airY * 1.8;
     const zone = getBlendedPalette(baseSeg.index);
 
     ctx.save();
@@ -957,7 +1048,7 @@ class Turbo84Game {
     ctx.rotate(this.horizonRoll);
     ctx.translate(-halfW, -H * 0.5);
 
-    // 1. Seamless Morphed 80's Synthwave Sky + Twinkling Stars
+    // 1. Seamless Morphed 80's Synthwave Sky + Twinkling Stars (3 alpha buckets, 0 string allocs)
     const skyG = ctx.createLinearGradient(0, -40, 0, horizonY + 20);
     skyG.addColorStop(0, zone.skyTop);
     skyG.addColorStop(0.58, zone.skyMid);
@@ -965,10 +1056,13 @@ class Turbo84Game {
     ctx.fillStyle = skyG;
     ctx.fillRect(-60, -60, W + 120, horizonY + 90);
 
-    for (const st of this.stars) {
-      const tw = 0.4 + 0.6 * Math.abs(Math.sin(this.time * 2.2 + st.tw));
-      ctx.fillStyle = `rgba(255, 255, 255, ${tw * 0.85})`;
-      ctx.fillRect(st.x * W, st.y * H, st.r, st.r);
+    for (let b = 0; b < 3; b++) {
+      ctx.fillStyle = b === 0 ? 'rgba(255,255,255,0.38)' : (b === 1 ? 'rgba(255,255,255,0.62)' : 'rgba(255,255,255,0.85)');
+      for (const st of this.stars) {
+        const tw = 0.4 + 0.6 * Math.abs(Math.sin(this.time * 2.2 + st.tw));
+        const bucket = tw < 0.6 ? 0 : (tw < 0.82 ? 1 : 2);
+        if (bucket === b) ctx.fillRect(st.x * W, st.y * H, st.r, st.r);
+      }
     }
 
     // 2. Iconic Giant Striped 1984 OutRun Sunset Sun!
@@ -1004,15 +1098,14 @@ class Turbo84Game {
     let x = 0;
     let dx = -(baseSeg.curve * basePercent);
     let maxY = H + 50;
-    const drawSegs = [];
+    const drawSegs = this._drawSegs;
+    drawSegs.length = 0;
+    const camX = this.playerX * ROAD_W * 0.44;
+    const camZ = this.playerZ;
 
     for (let n = 0; n < DRAW_DIST; n++) {
       const seg = this.road.segmentAt(baseSeg.index + n);
       if (!seg) break;
-
-      const camX = this.playerX * ROAD_W * 0.44;
-      const camY = playerY + CAMERA_H + this.airY * 1.8;
-      const camZ = this.playerZ;
 
       this._project(seg.p1, camX - x, camY, camZ, camDepth, halfW, horizonY, projW, projH);
       this._project(seg.p2, camX - x - dx, camY, camZ, camDepth, halfW, horizonY, projW, projH);
@@ -1031,13 +1124,21 @@ class Turbo84Game {
       drawSegs.push(seg);
     }
 
-    // 5. Back-to-Front Painter Pass: Props, Tunnels, Traffic & Rival Boss
-    const carsBySeg = new Map();
+    // 5. Back-to-Front Painter Pass: Props, Tunnels, Traffic & Rival Boss (pooled arrays, zero GC)
+    const carsBySeg = this._carsBySeg;
+    let poolIdx = 0;
+    carsBySeg.clear();
     for (const tc of this.road.cars) {
       const cIdx = Math.floor(tc.z / SEG_LEN);
       if (cIdx >= baseSeg.index && cIdx < baseSeg.index + DRAW_DIST) {
-        if (!carsBySeg.has(cIdx)) carsBySeg.set(cIdx, []);
-        carsBySeg.get(cIdx).push(tc);
+        let arr = carsBySeg.get(cIdx);
+        if (!arr) {
+          arr = this._carListPool[poolIdx] || (this._carListPool[poolIdx] = []);
+          arr.length = 0;
+          poolIdx++;
+          carsBySeg.set(cIdx, arr);
+        }
+        arr.push(tc);
       }
     }
     const rvSegIdx = (this.road.rival && this.road.rival.active) ? Math.floor(this.road.rival.z / SEG_LEN) : -1;
@@ -1143,7 +1244,6 @@ class Turbo84Game {
     // 10. Particles (Smoke & Sparks)
     for (const p of this.particles) {
       const a = Math.max(0, p.life / p.maxLife);
-      ctx.save();
       ctx.globalAlpha = a;
       if (p.spark) {
         ctx.strokeStyle = p.color;
@@ -1159,8 +1259,8 @@ class Turbo84Game {
         ctx.arc(p.x, p.y, p.size * (1.6 - a * 0.6), 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.restore();
     }
+    ctx.globalAlpha = 1;
 
     // 11. Selectable 1984 Supercar / Cyber Bike (with Jump Shadow Separation!)
     this._drawPlayerCar(ctx, halfW, Math.round(H * 0.85), Math.min(1.15, Math.max(0.74, W / 560)));
@@ -1169,14 +1269,13 @@ class Turbo84Game {
     ctx.font = '900 italic 14px ui-monospace, monospace';
     ctx.textAlign = 'center';
     for (const pop of this.popups) {
-      ctx.save();
       ctx.globalAlpha = Math.max(0, pop.life);
       ctx.fillStyle = '#08041c';
       ctx.fillText(pop.text, pop.x + 2, pop.y + 2);
       ctx.fillStyle = pop.color;
       ctx.fillText(pop.text, pop.x, pop.y);
-      ctx.restore();
     }
+    ctx.globalAlpha = 1;
 
     ctx.restore();
   }
@@ -1217,13 +1316,13 @@ class Turbo84Game {
   _drawSegment(ctx, W, seg, pal) {
     const { x: x1, y: y1, w: w1 } = seg.p1.screen;
     const { x: x2, y: y2, w: w2 } = seg.p2.screen;
+    const y1o = y1 + 0.65;
     const d = seg.dark;
 
-    // Ground band + glowing synthwave grid line
+    // Ground band + glowing synthwave grid line (0.65px overlap avoids sub-pixel hairline gaps)
     ctx.fillStyle = seg.tunnel ? '#050312' : (d ? pal.groundA : pal.groundB);
-    ctx.fillRect(-60, y2, W + 120, y1 - y2 + 1);
+    ctx.fillRect(-60, y2, W + 120, y1 - y2 + 1.2);
     if (!d && !seg.tunnel) {
-      ctx.save();
       ctx.strokeStyle = pal.gridLine;
       ctx.globalAlpha = 0.28;
       ctx.lineWidth = 1;
@@ -1231,40 +1330,39 @@ class Turbo84Game {
       ctx.moveTo(-60, y2);
       ctx.lineTo(W + 60, y2);
       ctx.stroke();
-      ctx.restore();
+      ctx.globalAlpha = 1;
     }
 
     // Rumble strips
     const r1 = w1 * 0.14;
     const r2 = w2 * 0.14;
     ctx.fillStyle = d ? pal.rumbleA : pal.rumbleB;
-    this._quad(ctx, x1 - w1 - r1, y1, x1 - w1, y1, x2 - w2, y2, x2 - w2 - r2, y2);
-    this._quad(ctx, x1 + w1, y1, x1 + w1 + r1, y1, x2 + w2 + r2, y2, x2 + w2, y2);
+    this._quad(ctx, x1 - w1 - r1, y1o, x1 - w1, y1o, x2 - w2, y2, x2 - w2 - r2, y2);
+    this._quad(ctx, x1 + w1, y1o, x1 + w1 + r1, y1o, x2 + w2 + r2, y2, x2 + w2, y2);
 
     // Asphalt highway (darker glossy shade inside tunnels)
     ctx.fillStyle = seg.isCheckpoint ? '#fef08a' : (seg.tunnel ? (d ? '#0b0e1e' : '#11162c') : (d ? pal.roadA : pal.roadB));
-    this._quad(ctx, x1 - w1, y1, x1 + w1, y1, x2 + w2, y2, x2 - w2, y2);
+    this._quad(ctx, x1 - w1, y1o, x1 + w1, y1o, x2 + w2, y2, x2 - w2, y2);
 
     // Glowing edge lines
     const e1 = Math.max(1.2, w1 * 0.025);
     const e2 = Math.max(1, w2 * 0.025);
     ctx.fillStyle = pal.edgeCol;
-    this._quad(ctx, x1 - w1, y1, x1 - w1 + e1, y1, x2 - w2 + e2, y2, x2 - w2, y2);
-    this._quad(ctx, x1 + w1 - e1, y1, x1 + w1, y1, x2 + w2, y2, x2 + w2 - e2, y2);
+    this._quad(ctx, x1 - w1, y1o, x1 - w1 + e1, y1o, x2 - w2 + e2, y2, x2 - w2, y2);
+    this._quad(ctx, x1 + w1 - e1, y1o, x1 + w1, y1o, x2 + w2, y2, x2 + w2 - e2, y2);
 
     // 3-lane dashed neon dividers
     if (!d) {
       const lw1 = Math.max(1.2, w1 * 0.022);
       const lw2 = Math.max(1, w2 * 0.022);
-      ctx.save();
       ctx.fillStyle = pal.laneCol;
       ctx.globalAlpha = 0.85;
       for (const laneFrac of [-0.33, 0.33]) {
         const lx1 = x1 + w1 * laneFrac;
         const lx2 = x2 + w2 * laneFrac;
-        this._quad(ctx, lx1 - lw1, y1, lx1 + lw1, y1, lx2 + lw2, y2, lx2 - lw2, y2);
+        this._quad(ctx, lx1 - lw1, y1o, lx1 + lw1, y1o, lx2 + lw2, y2, lx2 - lw2, y2);
       }
-      ctx.restore();
+      ctx.globalAlpha = 1;
     }
 
     // Glowing Boost Pad
@@ -1274,9 +1372,9 @@ class Turbo84Game {
       const bw1 = w1 * 0.22;
       const bw2 = w2 * 0.22;
       ctx.fillStyle = seg.boostPad.hit ? '#34d399' : '#22d3ee';
-      this._quad(ctx, bx1 - bw1, y1, bx1 + bw1, y1, bx2 + bw2, y2, bx2 - bw2, y2);
+      this._quad(ctx, bx1 - bw1, y1o, bx1 + bw1, y1o, bx2 + bw2, y2, bx2 - bw2, y2);
       ctx.fillStyle = '#fef08a';
-      this._quad(ctx, bx1 - bw1 * 0.5, y1, bx1 + bw1 * 0.5, y1, bx2 + bw2 * 0.5, y2, bx2 - bw2 * 0.5, y2);
+      this._quad(ctx, bx1 - bw1 * 0.5, y1o, bx1 + bw1 * 0.5, y1o, bx2 + bw2 * 0.5, y2, bx2 - bw2 * 0.5, y2);
     }
 
     // Glowing Magenta Jump Ramp!
@@ -1287,9 +1385,9 @@ class Turbo84Game {
       const rw2 = w2 * 0.24;
       const lift = Math.max(3, w2 * 0.09);
       ctx.fillStyle = '#f43f8e';
-      this._quad(ctx, rx1 - rw1, y1, rx1 + rw1, y1, rx2 + rw2, y2 - lift, rx2 - rw2, y2 - lift);
+      this._quad(ctx, rx1 - rw1, y1o, rx1 + rw1, y1o, rx2 + rw2, y2 - lift, rx2 - rw2, y2 - lift);
       ctx.fillStyle = '#fef08a';
-      this._quad(ctx, rx1 - rw1 * 0.45, y1, rx1 + rw1 * 0.45, y1, rx2 + rw2 * 0.45, y2 - lift, rx2 - rw2 * 0.45, y2 - lift);
+      this._quad(ctx, rx1 - rw1 * 0.45, y1o, rx1 + rw1 * 0.45, y1o, rx2 + rw2 * 0.45, y2 - lift, rx2 - rw2 * 0.45, y2 - lift);
     }
   }
 
@@ -1309,10 +1407,13 @@ class Turbo84Game {
     const hUnit = scale * this.viewH * 0.5 * 280;
     if (hUnit < 2) return;
 
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(-60, -60, this.viewW + 120, seg.clip + 60);
-    ctx.clip();
+    const needsClip = (y + 6 + (wetRoad ? w * 0.1 : 0)) > seg.clip;
+    if (needsClip) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-60, -60, this.viewW + 120, seg.clip + 60);
+      ctx.clip();
+    }
 
     if (sp.kind === 'tunnelrib') {
       // Rib-vaulted Neon Synthwave Tunnel Arch!
@@ -1355,6 +1456,7 @@ class Turbo84Game {
         ctx.globalAlpha = 0.2;
         ctx.fillStyle = sp.color;
         ctx.fillRect(x - w * 0.9, y, w * 1.8, Math.max(2, w * 0.08));
+        ctx.globalAlpha = 1;
       }
     } else if (sp.kind === 'checkpoint' || sp.kind === 'startgate') {
       const isStart = sp.kind === 'startgate';
@@ -1472,7 +1574,7 @@ class Turbo84Game {
       }
     }
 
-    ctx.restore();
+    if (needsClip) ctx.restore();
   }
 
   _drawTrafficCar(ctx, seg, car, wetRoad) {
@@ -1486,10 +1588,13 @@ class Turbo84Game {
     const cw = Math.max(8, w * car.w * 1.35);
     const ch = car.kind === 'truck' ? cw * 0.92 : (car.kind === 'van' ? cw * 0.68 : cw * 0.52);
 
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(-60, -60, this.viewW + 120, seg.clip + 60);
-    ctx.clip();
+    const needsClip = (y + (wetRoad ? ch * 0.48 + 2 : ch * 0.18 + 2)) > seg.clip;
+    if (needsClip) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-60, -60, this.viewW + 120, seg.clip + 60);
+      ctx.clip();
+    }
 
     // Wet Tokyo road reflection under taillights!
     if (wetRoad) {
@@ -1544,7 +1649,7 @@ class Turbo84Game {
       ctx.fillRect(bx, y - ch * 0.54, cw * 0.18, Math.max(3, ch * 0.18));
     }
 
-    ctx.restore();
+    if (needsClip) ctx.restore();
   }
 
   _drawRivalCar(ctx, seg, rv, wetRoad) {
@@ -1558,10 +1663,13 @@ class Turbo84Game {
     const cw = Math.max(12, w * 0.42);
     const ch = cw * 0.48;
 
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(-60, -60, this.viewW + 120, seg.clip + 60);
-    ctx.clip();
+    const needsClip = (y + (wetRoad ? ch * 0.48 + 2 : ch * 0.18 + 2)) > seg.clip;
+    if (needsClip) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-60, -60, this.viewW + 120, seg.clip + 60);
+      ctx.clip();
+    }
 
     if (wetRoad) {
       ctx.fillStyle = 'rgba(250, 204, 21, 0.32)';
@@ -1597,7 +1705,7 @@ class Turbo84Game {
       ctx.fillText(`⚔ ${rv.name}`, cx, y - ch - 8);
     }
 
-    ctx.restore();
+    if (needsClip) ctx.restore();
   }
 
   _drawPlayerCar(ctx, cx, cy, sc) {
@@ -1727,13 +1835,16 @@ class Turbo84Game {
     ctx.fill();
     ctx.stroke();
 
-    // Full-Width Synthwave Taillights
+    // Full-Width Synthwave Taillights (fast layered glow without expensive shadowBlur)
+    ctx.fillStyle = this.keys.brake ? 'rgba(244, 63, 94, 0.36)' : 'rgba(244, 63, 94, 0.22)';
+    ctx.fillRect(-58, -18, 46, 18);
+    ctx.fillRect(12, -18, 46, 18);
+    ctx.fillStyle = this.keys.brake ? 'rgba(251, 113, 133, 0.55)' : 'rgba(244, 63, 94, 0.38)';
+    ctx.fillRect(-55, -15, 40, 12);
+    ctx.fillRect(15, -15, 40, 12);
     ctx.fillStyle = this.keys.brake ? '#ffffff' : '#f43f5e';
-    ctx.shadowColor = '#f43f5e';
-    ctx.shadowBlur = this.keys.brake ? 20 : 12;
     ctx.fillRect(-52, -13, 34, 8);
     ctx.fillRect(18, -13, 34, 8);
-    ctx.shadowBlur = 0;
 
     // License Plate
     ctx.fillStyle = '#facc15';
@@ -1790,9 +1901,14 @@ class Turbo84Game {
   _esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
   _loop(now) {
-    const dt = Math.min(0.05, (now - this._last) / 1000);
+    const rawDt = Math.min(0.05, Math.max(0, (now - this._last) / 1000));
     this._last = now;
-    this._step(dt);
+    if (rawDt >= 0.003 && rawDt <= 0.04) {
+      this.smoothDt += (rawDt - this.smoothDt) * 0.35;
+    } else {
+      this.smoothDt = rawDt || (1 / 60);
+    }
+    this._step(this.smoothDt);
     this._render();
     requestAnimationFrame((t) => this._loop(t));
   }
