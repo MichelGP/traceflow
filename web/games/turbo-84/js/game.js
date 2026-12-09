@@ -1,11 +1,13 @@
-// Turbo 84 — Endless 80's OutRun-Style Neon Synthwave Arcade Racer (Slot 13).
-// Pseudo-3D Super-Scaler perspective highway, 4 cycling 80's synthwave biomes,
-// striped sunset sun & parallax wireframe mountains, Near-Miss drift combos,
-// Nitro Overdrive, Checkpoint timer, touch/keyboard controls & Top 10 leaderboard!
+// Turbo 84 Deluxe — Endless 80's OutRun-Style Neon Synthwave Arcade Racer (Slot 13).
+// Balanced 3-class OutRun pacing, 5 selectable 1984 rides, OutRun Drift-Boosts, Slipstream drafting,
+// 3-2-1-GO Rocket Launch, Jump Ramps + Airtime, rib-vaulted Neon Tunnels + acoustic echo,
+// Tokyo Synthwave Rain + wet reflections, Rival Supercar Duels, Nitro Shunt takedowns,
+// Clutch Slow-Mo saves, OutRun Fever ribbons, 4-station FM Stereo, Gamepad API & CRT toggle!
 
 import { TurboAudio } from './audio.js';
 import {
-  EndlessRoad, ZONES, SEG_LEN, ROAD_W, CAMERA_H, DRAW_DIST, CHECKPOINT_SEGS,
+  EndlessRoad, ZONES, CARS, SPEED_CLASSES, getBlendedPalette,
+  SEG_LEN, ROAD_W, CAMERA_H, DRAW_DIST, CHECKPOINT_SEGS,
 } from './road.js';
 import { trackEvent, initGameTelemetry } from '../../../js/telemetry.js';
 import { wireScoreForm, submitGameScore, clearScoreFeedback, fetchWithTimeout } from '../../../js/player.js';
@@ -13,12 +15,7 @@ import { wireScoreForm, submitGameScore, clearScoreFeedback, fetchWithTimeout } 
 initGameTelemetry('turbo-84');
 
 const LOCAL_SCORES_KEY = 'traceflow-arcade:scores:turbo-84';
-const MAX_SPEED = 14800;     // ~195 MPH normal top speed
-const NITRO_SPEED = 19800;   // ~265 MPH Nitro Overdrive!
-const ACCEL = 5400;
-const BRAKE_DECEL = -11000;
-const OFFROAD_MAX = 6600;
-const CENTRIFUGAL = 0.28;
+const PREFS_KEY = 'traceflow-turbo84:prefs:v2';
 
 class Turbo84Game {
   constructor() {
@@ -36,21 +33,48 @@ class Turbo84Game {
       r: 0.7 + Math.random() * 1.4,
       tw: Math.random() * 6.28,
     }));
+    this.rainDrops = Array.from({ length: 58 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      l: 14 + Math.random() * 18,
+      s: 1.5 + Math.random() * 1.3,
+    }));
 
-    this.state = 'title'; // 'title' | 'playing' | 'gameover'
+    const prefs = this._loadPrefs();
+    this.speedClassId = SPEED_CLASSES[prefs.speed] ? prefs.speed : 'arcade';
+    this.carId = CARS.some((c) => c.id === prefs.car) ? prefs.car : 'testarossa';
+    this.crtEnabled = !!prefs.crt;
+    document.body.classList.toggle('crt-on', this.crtEnabled);
+
+    this.state = 'title'; // 'title' | 'countdown' | 'playing' | 'gameover'
+    this.countdown = 0;
+    this.lastCountStep = 4;
+
     this.playerX = 0;
     this.playerZ = 0;
     this.speed = 0;
-    this.steerInput = 0;
     this.visualSteer = 0;
+    this.horizonRoll = 0;
     this.skyOffset = 0;
-    this.hillOffset = 0;
 
-    this.timeLeft = 35.0;
+    // Advanced arcade driving states
+    this.driftAngle = 0;
+    this.driftCharge = 0;
+    this.driftBoostTimer = 0;
+    this.slipstream = 0;
+    this.airY = 0;
+    this.airVy = 0;
+    this.graceTimer = 0;
+    this.slowMoTimer = 0;
+    this.feverTrails = [];
+
+    this.timeLeft = 38.0;
     this.lastBeepSec = 99;
     this.score = 0;
     this.zone = 1;
     this.nearMisses = 0;
+    this.topMph = 0;
+    this.rivalsBeaten = 0;
     this.combo = 0;
     this.comboTimer = 0;
     this.nitro = 45;
@@ -69,6 +93,9 @@ class Turbo84Game {
     this.touchDrag = { active: false, id: null, startX: 0, startPlayerX: 0 };
 
     this._cacheDom();
+    this._buildGaragePickers();
+    this._syncStationUi();
+    this.dom.btnCrt.classList.toggle('active', this.crtEnabled);
     wireScoreForm(this.dom.scoreForm, this.dom.scoreName);
     this._bindEvents();
     this._resize();
@@ -82,6 +109,27 @@ class Turbo84Game {
     requestAnimationFrame((t) => this._loop(t));
   }
 
+  _loadPrefs() {
+    try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'); } catch { return {}; }
+  }
+
+  _savePrefs() {
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify({
+        speed: this.speedClassId,
+        car: this.carId,
+        crt: this.crtEnabled,
+      }));
+    } catch { /* ignore */ }
+  }
+
+  _speedClass() { return SPEED_CLASSES[this.speedClassId] || SPEED_CLASSES.arcade; }
+  _car() { return CARS.find((c) => c.id === this.carId) || CARS[0]; }
+
+  _haptic(ms = 14) {
+    try { navigator.vibrate?.(ms); } catch { /* ignore */ }
+  }
+
   _cacheDom() {
     this.dom = {
       hudScore: document.getElementById('hud-score'),
@@ -89,9 +137,15 @@ class Turbo84Game {
       hudTime: document.getElementById('hud-time'),
       timerBox: document.getElementById('timer-box'),
       hudMph: document.getElementById('hud-mph'),
+      btnRadio: document.getElementById('btn-radio'),
+      radioLbl: document.getElementById('radio-lbl'),
+      btnCrt: document.getElementById('btn-crt'),
       btnMute: document.getElementById('btn-mute'),
       nitroFill: document.getElementById('nitro-fill'),
+      eqBars: Array.from(document.querySelectorAll('#eq-bars span')),
       zoneBanner: document.getElementById('zone-banner'),
+      rivalChip: document.getElementById('rival-chip'),
+      statusChip: document.getElementById('status-chip'),
       comboChip: document.getElementById('combo-chip'),
       callout: document.getElementById('callout'),
       calloutSub: document.getElementById('callout-sub'),
@@ -104,10 +158,14 @@ class Turbo84Game {
       ovKicker: document.getElementById('ov-kicker'),
       ovTitle: document.getElementById('ov-title'),
       ovDesc: document.getElementById('ov-desc'),
+      garageBox: document.getElementById('garage-box'),
+      speedPicker: document.getElementById('speed-picker'),
+      carPicker: document.getElementById('car-picker'),
+      rankBadge: document.getElementById('rank-badge'),
       ovStats: document.getElementById('ov-stats'),
       statScore: document.getElementById('stat-score'),
       statZone: document.getElementById('stat-zone'),
-      statDist: document.getElementById('stat-dist'),
+      statTopMph: document.getElementById('stat-topmph'),
       statNear: document.getElementById('stat-near'),
       scoreForm: document.getElementById('score-form'),
       scoreName: document.getElementById('score-name'),
@@ -115,6 +173,43 @@ class Turbo84Game {
       lbList: document.getElementById('leaderboard-list'),
       btnStart: document.getElementById('btn-start'),
     };
+  }
+
+  _buildGaragePickers() {
+    this.dom.speedPicker.querySelectorAll('.seg-opt').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.speed === this.speedClassId);
+      btn.addEventListener('click', () => {
+        this.audio.unlock();
+        this.speedClassId = btn.dataset.speed;
+        this._savePrefs();
+        this.dom.speedPicker.querySelectorAll('.seg-opt').forEach((b) => b.classList.toggle('active', b.dataset.speed === this.speedClassId));
+      });
+    });
+
+    this.dom.carPicker.innerHTML = '';
+    for (const car of CARS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `car-opt${car.id === this.carId ? ' active' : ''}`;
+      btn.dataset.car = car.id;
+      btn.title = `${car.name} (${car.tag})`;
+      btn.innerHTML = `
+        <span class="car-swatch" style="background:linear-gradient(135deg,${car.bodyTop},${car.trim})"></span>
+        <span>${car.plate}</span>
+      `;
+      btn.addEventListener('click', () => {
+        this.audio.unlock();
+        this.carId = car.id;
+        this._savePrefs();
+        this.dom.carPicker.querySelectorAll('.car-opt').forEach((b) => b.classList.toggle('active', b.dataset.car === this.carId));
+      });
+      this.dom.carPicker.appendChild(btn);
+    }
+  }
+
+  _syncStationUi() {
+    const st = this.audio.getStation();
+    this.dom.radioLbl.textContent = st.label.split(' ')[0];
   }
 
   _resize() {
@@ -134,6 +229,20 @@ class Turbo84Game {
       this._startRun();
     });
 
+    this.dom.btnRadio.addEventListener('click', () => {
+      this.audio.unlock();
+      const st = this.audio.nextStation();
+      this._syncStationUi();
+      this._showCallout('1984 CAR STEREO', `📻 ${st.label}`, 950);
+    });
+
+    this.dom.btnCrt.addEventListener('click', () => {
+      this.crtEnabled = !this.crtEnabled;
+      document.body.classList.toggle('crt-on', this.crtEnabled);
+      this.dom.btnCrt.classList.toggle('active', this.crtEnabled);
+      this._savePrefs();
+    });
+
     this.dom.btnMute.addEventListener('click', () => {
       this.audio.unlock();
       this.audio.setMuted(!this.audio.muted);
@@ -145,7 +254,6 @@ class Turbo84Game {
       this._submitScore();
     });
 
-    // Keyboard controls
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT') return;
       const k = e.key.toLowerCase();
@@ -153,15 +261,14 @@ class Turbo84Game {
       else if (k === 'arrowright' || k === 'd') { e.preventDefault(); this.keys.right = true; }
       else if (k === 'arrowdown' || k === 's') { e.preventDefault(); this.keys.brake = true; }
       else if (k === 'arrowup' || k === 'w') { e.preventDefault(); }
-      else if (k === 'm') {
-        this.audio.unlock();
-        this.audio.setMuted(!this.audio.muted);
-        this.dom.btnMute.textContent = this.audio.muted ? '🔇' : '🔊';
-      } else if (k === ' ' || k === 'shift') {
+      else if (k === 'r') { this.dom.btnRadio.click(); }
+      else if (k === 'v') { this.dom.btnCrt.click(); }
+      else if (k === 'm') { this.dom.btnMute.click(); }
+      else if (k === ' ' || k === 'shift') {
         e.preventDefault();
         if (this.state === 'playing') this._tryStartNitro();
         this.keys.nitro = true;
-      } else if (k === 'enter' && this.state !== 'playing') {
+      } else if (k === 'enter' && (this.state === 'title' || this.state === 'gameover')) {
         this.audio.unlock();
         this._startRun();
       }
@@ -174,7 +281,6 @@ class Turbo84Game {
       else if (k === ' ' || k === 'shift') this.keys.nitro = false;
     });
 
-    // On-screen touch buttons
     const wireHold = (btn, prop, onDown = null) => {
       const down = (e) => {
         e.preventDefault();
@@ -196,9 +302,8 @@ class Turbo84Game {
     wireHold(this.dom.btnLeft, 'left');
     wireHold(this.dom.btnRight, 'right');
     wireHold(this.dom.btnBrake, 'brake');
-    wireHold(this.dom.btnNitro, 'nitro', () => this._tryStartNitro());
+    wireHold(this.dom.btnNitro, 'nitro', () => { if (this.state === 'playing') this._tryStartNitro(); });
 
-    // Direct canvas drag-anywhere steering for effortless one-thumb phone racing!
     this.canvas.addEventListener('pointerdown', (e) => {
       this.audio.unlock();
       if (this.state !== 'playing') return;
@@ -209,9 +314,9 @@ class Turbo84Game {
     });
     this.canvas.addEventListener('pointermove', (e) => {
       if (!this.touchDrag.active || e.pointerId !== this.touchDrag.id || this.state !== 'playing') return;
-      const dx = (e.clientX - this.touchDrag.startX) / Math.max(110, Math.min(220, this.viewW * 0.45));
-      const target = Math.max(-1.6, Math.min(1.6, this.touchDrag.startPlayerX + dx));
-      this.visualSteer = Math.max(-1, Math.min(1, (target - this.playerX) * 5.5));
+      const dx = (e.clientX - this.touchDrag.startX) / Math.max(120, Math.min(240, this.viewW * 0.46));
+      const target = Math.max(-1.58, Math.min(1.58, this.touchDrag.startPlayerX + dx));
+      this.visualSteer = Math.max(-1, Math.min(1, (target - this.playerX) * 5.0));
       this.playerX = target;
     });
     const endDrag = (e) => {
@@ -223,29 +328,66 @@ class Turbo84Game {
     window.addEventListener('pointercancel', endDrag);
   }
 
+  _pollGamepad() {
+    try {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      const gp = pads && pads[0];
+      if (!gp) return { steer: 0, brake: false, nitro: false };
+      const rawX = Math.abs(gp.axes[0] || 0) > 0.12 ? gp.axes[0] : 0;
+      const dLeft = gp.buttons[14]?.pressed ? -1 : 0;
+      const dRight = gp.buttons[15]?.pressed ? 1 : 0;
+      const brake = !!(gp.buttons[1]?.pressed || gp.buttons[6]?.pressed);
+      const nitro = !!(gp.buttons[0]?.pressed || gp.buttons[7]?.pressed || gp.buttons[5]?.pressed);
+      return { steer: Math.max(-1, Math.min(1, rawX || (dLeft + dRight))), brake, nitro };
+    } catch {
+      return { steer: 0, brake: false, nitro: false };
+    }
+  }
+
   _tryStartNitro() {
     if (!this.nitroActive && this.nitro >= 18) {
       this.nitroActive = true;
       this.audio.playNitroIgnite();
-      this._showCallout('265 MPH HYPER-DRIVE', '⚡ NITRO OVERDRIVE!', 900);
+      this._haptic(28);
+      const mphMax = Math.round(this._speedClass().mph * 1.42 * this._car().speedMult);
+      this._showCallout(`${mphMax} MPH HYPER-DRIVE`, '⚡ NITRO OVERDRIVE!', 900);
     }
   }
 
   _startRun() {
+    const sc = this._speedClass();
     this.runStartMs = performance.now();
     trackEvent('turbo-84', 'start');
+    this.road.setTrafficScale(sc.trafficScale);
     this.road.reset();
-    this.state = 'playing';
+
+    this.state = 'countdown';
+    this.countdown = 2.4;
+    this.lastCountStep = 4;
+
     this.playerX = 0;
     this.playerZ = 0;
-    this.speed = 3200;
+    this.speed = 0;
     this.visualSteer = 0;
+    this.horizonRoll = 0;
     this.skyOffset = 0;
-    this.timeLeft = 35.0;
+    this.driftAngle = 0;
+    this.driftCharge = 0;
+    this.driftBoostTimer = 0;
+    this.slipstream = 0;
+    this.airY = 0;
+    this.airVy = 0;
+    this.graceTimer = 0;
+    this.slowMoTimer = 0;
+    this.feverTrails = [];
+
+    this.timeLeft = sc.timeStart;
     this.lastBeepSec = 99;
     this.score = 0;
     this.zone = 1;
     this.nearMisses = 0;
+    this.topMph = 0;
+    this.rivalsBeaten = 0;
     this.combo = 0;
     this.comboTimer = 0;
     this.nitro = 45;
@@ -258,9 +400,21 @@ class Turbo84Game {
     clearScoreFeedback(this.dom.scoreForm);
 
     this.dom.overlay.classList.add('hidden');
-    this.dom.zoneBanner.textContent = ZONES[0].name;
+    this.dom.zoneBanner.textContent = `${ZONES[0].name} · ${sc.name}`;
+    this.dom.rivalChip.classList.add('hidden');
+    this.dom.statusChip.classList.add('hidden');
     this.audio.setDriving(true);
-    this._showCallout('BEAT THE CHECKPOINT CLOCK', 'GO! TURBO 84', 1100);
+    this._showCallout('HOLD ⚡ NITRO ON GO FOR ROCKET START!', 'READY… 3', 800);
+  }
+
+  _computeRank() {
+    if (this.score >= 38000) return 'S++';
+    if (this.score >= 25000) return 'S+';
+    if (this.score >= 16000) return 'S';
+    if (this.score >= 10000) return 'A';
+    if (this.score >= 5500) return 'B';
+    if (this.score >= 2500) return 'C';
+    return 'D';
   }
 
   _endRun() {
@@ -268,18 +422,21 @@ class Turbo84Game {
     this.nitroActive = false;
     this.audio.setDriving(false);
     const distKm = (this.playerZ / (SEG_LEN * 125)).toFixed(1);
+    const rank = this._computeRank();
     trackEvent('turbo-84', 'gameover', {
       score: Math.floor(this.score),
       sector: this.zone,
       durationMs: Math.round(performance.now() - this.runStartMs),
     });
 
-    this.dom.ovKicker.textContent = `TIME EXPIRED · ZONE ${this.zone}`;
+    this.dom.ovKicker.textContent = `TIME EXPIRED · ZONE ${this.zone} · ${this._car().name.toUpperCase()}`;
     this.dom.ovTitle.textContent = 'RUN COMPLETE';
-    this.dom.ovDesc.textContent = `You tore across ${distKm} km of neon highway with ${this.nearMisses} Near-Misses!`;
+    this.dom.ovDesc.textContent = `${distKm} km across neon highways · ${this.rivalsBeaten} Rival${this.rivalsBeaten === 1 ? '' : 's'} beaten · ${this.nearMisses} Near-Misses!`;
+    this.dom.rankBadge.innerHTML = `ARCADE RANK <strong>${rank}</strong>`;
+    this.dom.rankBadge.classList.remove('hidden');
     this.dom.statScore.textContent = Math.floor(this.score).toLocaleString();
     this.dom.statZone.textContent = String(this.zone);
-    this.dom.statDist.textContent = `${distKm} km`;
+    this.dom.statTopMph.textContent = `${this.topMph}`;
     this.dom.statNear.textContent = String(this.nearMisses);
     this.dom.ovStats.classList.remove('hidden');
     this.dom.scoreForm.classList.toggle('hidden', this.score <= 0);
@@ -307,7 +464,7 @@ class Turbo84Game {
         color, size: 2 + Math.random() * 2.5, spark: true,
       });
     }
-    if (this.particles.length > 220) this.particles.splice(0, this.particles.length - 220);
+    if (this.particles.length > 240) this.particles.splice(0, this.particles.length - 240);
   }
 
   _emitSmoke(x, y, color) {
@@ -316,7 +473,7 @@ class Turbo84Game {
       y: y + (Math.random() - 0.5) * 6,
       vx: (Math.random() - 0.5) * 45,
       vy: -25 - Math.random() * 35,
-      life: 0.36, maxLife: 0.36, color, size: 7 + Math.random() * 6, spark: false,
+      life: 0.38, maxLife: 0.38, color, size: 7 + Math.random() * 6, spark: false,
     });
   }
 
@@ -325,9 +482,13 @@ class Turbo84Game {
     if (this.popups.length > 16) this.popups.shift();
   }
 
-  _step(dt) {
+  _step(rawDt) {
+    // Dramatic Clutch Slow-Mo scaling!
+    if (this.slowMoTimer > 0) this.slowMoTimer = Math.max(0, this.slowMoTimer - rawDt);
+    const dt = this.slowMoTimer > 0 ? rawDt * 0.36 : rawDt;
+
     this.time += dt;
-    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 36);
+    if (this.shake > 0) this.shake = Math.max(0, this.shake - rawDt * 34);
 
     // Update particles & popups
     for (let i = this.particles.length - 1; i >= 0; i--) {
@@ -340,21 +501,67 @@ class Turbo84Game {
     }
     for (let i = this.popups.length - 1; i >= 0; i--) {
       this.popups[i].y -= 48 * dt;
-      this.popups[i].life -= dt * 1.2;
+      this.popups[i].life -= dt * 1.15;
       if (this.popups[i].life <= 0) this.popups.splice(i, 1);
     }
 
-    if (this.state !== 'playing') {
-      // Gentle attract-mode cruise behind the title card!
-      this.playerZ += 4800 * dt;
+    // Update live EQ visualizer bars
+    const eq = this.audio.getEQBars(this.dom.eqBars.length);
+    for (let i = 0; i < this.dom.eqBars.length; i++) {
+      this.dom.eqBars[i].style.height = `${Math.round(Math.max(14, eq[i] * 100))}%`;
+    }
+
+    if (this.state === 'title' || this.state === 'gameover') {
+      // Smooth attract-mode cruise behind the title card
+      this.playerZ += 3600 * dt;
       this.road.ensureAhead(this.playerZ);
-      this.road.updateTraffic(dt);
+      this.road.updateTraffic(dt, this.playerZ, 4500);
       const seg = this.road.segmentByZ(this.playerZ);
-      this.skyOffset += (seg?.curve || 0) * 0.0012 * dt * 4800 * 0.01;
+      this.skyOffset += (seg?.curve || 0) * 0.0012 * dt * 3600 * 0.01;
       return;
     }
 
-    // Countdown timer
+    const gp = this._pollGamepad();
+    const brakeDown = this.keys.brake || gp.brake;
+    const nitroDown = this.keys.nitro || gp.nitro;
+
+    // 3-2-1-GO Starting Grid Rocket Launch!
+    if (this.state === 'countdown') {
+      this.countdown -= rawDt;
+      const step = Math.ceil(this.countdown / 0.78);
+      if (step < this.lastCountStep && step >= 1) {
+        this.lastCountStep = step;
+        this.audio.playCountdown(false);
+        this._showCallout('HOLD ⚡ NITRO ON GO!', `READY… ${step}`, 720);
+      }
+      if (nitroDown && Math.random() < 0.45) {
+        this._emitSmoke(this.viewW / 2 - 40, this.viewH * 0.88, 'rgba(244, 114, 182, 0.75)');
+        this._emitSmoke(this.viewW / 2 + 40, this.viewH * 0.88, 'rgba(244, 114, 182, 0.75)');
+      }
+      this.audio.updateEngine(nitroDown ? 0.55 : 0.12, false, false, false, false, false);
+      if (this.countdown <= 0) {
+        this.state = 'playing';
+        this.audio.playCountdown(true);
+        if (nitroDown) {
+          this.speed = this._speedClass().topSpeed * 0.62;
+          this.driftBoostTimer = 0.85;
+          this.score += 350;
+          this.shake = 6;
+          this._haptic(35);
+          this._emitSparks(this.viewW / 2, this.viewH * 0.86, '#22d3ee', 20, 320);
+          this._showCallout('PERFECT LAUNCH +350!', '🚀 ROCKET START!', 1050);
+        } else {
+          this.speed = 2400;
+          this._showCallout('BEAT THE CHECKPOINT CLOCK', 'GO! TURBO 84', 950);
+        }
+      }
+      return;
+    }
+
+    // Active Playing Loop
+    const sc = this._speedClass();
+    const car = this._car();
+
     this.timeLeft = Math.max(0, this.timeLeft - dt);
     if (this.timeLeft <= 8 && this.timeLeft > 0) {
       const sec = Math.ceil(this.timeLeft);
@@ -371,147 +578,313 @@ class Turbo84Game {
     }
 
     if (this.crashTimer > 0) this.crashTimer = Math.max(0, this.crashTimer - dt);
+    if (this.graceTimer > 0) this.graceTimer = Math.max(0, this.graceTimer - dt);
+    if (this.driftBoostTimer > 0) this.driftBoostTimer = Math.max(0, this.driftBoostTimer - dt);
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) this.combo = 0;
     }
 
+    // Jump Ramp Airtime Physics
+    if (this.airY > 0 || this.airVy > 0) {
+      this.airY += this.airVy * dt;
+      this.airVy -= 680 * dt;
+      if (this.airY <= 0) {
+        this.airY = 0;
+        this.airVy = 0;
+        this.shake = Math.max(this.shake, 7);
+        this._haptic(20);
+        this._emitSparks(this.viewW / 2, this.viewH * 0.87, '#f472b6', 14, 240);
+      }
+    }
+
     // Nitro logic
-    if (this.keys.nitro && this.nitro >= 18 && !this.nitroActive) {
+    if (nitroDown && this.nitro >= 18 && !this.nitroActive) {
       this._tryStartNitro();
     }
     if (this.nitroActive) {
-      this.nitro = Math.max(0, this.nitro - dt * 28);
-      if (this.nitro <= 0 || (!this.keys.nitro && this.nitro < 8)) {
+      this.nitro = Math.max(0, this.nitro - dt * 26);
+      if (this.nitro <= 0 || (!nitroDown && this.nitro < 8)) {
         this.nitroActive = false;
       }
     } else {
-      this.nitro = Math.min(100, this.nitro + dt * 2.2);
+      this.nitro = Math.min(100, this.nitro + dt * 2.4 * car.nitroCharge);
     }
 
-    // Speed & acceleration (auto-gas always on unless braking!)
-    const offRoad = Math.abs(this.playerX) > 1.04;
-    const topSpeed = this.nitroActive ? NITRO_SPEED : (offRoad ? OFFROAD_MAX : MAX_SPEED + Math.min(2400, (this.zone - 1) * 320));
-    if (this.keys.brake) {
-      this.speed = Math.max(1200, this.speed + BRAKE_DECEL * dt);
-    } else if (this.speed < topSpeed) {
-      const boostAccel = this.nitroActive ? ACCEL * 2.4 : ACCEL;
-      this.speed = Math.min(topSpeed, this.speed + boostAccel * dt);
+    // Steering input (Keyboard + Gamepad + Touch Drag)
+    const keySteer = (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0);
+    const steerInput = Math.abs(gp.steer) > 0.1 ? gp.steer : keySteer;
+
+    const curSeg = this.road.segmentByZ(this.playerZ);
+    const baseTop = (sc.topSpeed + Math.min(1650, (this.zone - 1) * 240)) * car.speedMult;
+    const nitroTop = (sc.nitroSpeed + Math.min(1400, (this.zone - 1) * 220)) * car.speedMult;
+    const speedRatio = Math.min(1.45, this.speed / Math.max(1, sc.topSpeed));
+
+    // Slipstream Drafting Detection!
+    const carZOffset = SEG_LEN * 5.6;
+    const playerFrontZ = this.playerZ + carZOffset;
+    let drafting = false;
+    if (this.airY <= 5 && speedRatio > 0.5) {
+      for (const tc of this.road.cars) {
+        const dz = tc.z - playerFrontZ;
+        if (dz > SEG_LEN * 2.8 && dz < SEG_LEN * 24 && Math.abs(tc.x - this.playerX) < 0.36) {
+          drafting = true;
+          break;
+        }
+      }
+    }
+    if (drafting) {
+      this.slipstream = Math.min(1, this.slipstream + dt * 1.45);
+      this.nitro = Math.min(100, this.nitro + dt * 11 * car.nitroCharge);
     } else {
-      this.speed = Math.max(topSpeed, this.speed - 5200 * dt);
+      this.slipstream = Math.max(0, this.slipstream - dt * 2.2);
+    }
+
+    // OutRun Drift-Boost Logic!
+    const absSteer = Math.abs(this.touchDrag.active ? this.visualSteer : steerInput);
+    const steeringDir = Math.sign(this.touchDrag.active ? this.visualSteer : steerInput);
+    const wantDrift = this.airY <= 2 && speedRatio > 0.48 && absSteer > 0.35 && (brakeDown || Math.abs(curSeg?.curve || 0) > 2.2);
+
+    if (wantDrift) {
+      this.driftAngle += (steeringDir * 0.36 - this.driftAngle) * Math.min(1, dt * 8);
+      this.driftCharge = Math.min(1, this.driftCharge + dt * 0.72);
+    } else {
+      if (this.driftCharge >= 0.48 && this.airY <= 2) {
+        // Release charged Drift-Boost slingshot!
+        this.driftBoostTimer = 1.05;
+        this.nitro = Math.min(100, this.nitro + 18 * car.nitroCharge);
+        this.score += 300;
+        this.shake = Math.max(this.shake, 5);
+        this.audio.playDriftBoost();
+        this._haptic(22);
+        this._emitSparks(this.viewW / 2, this.viewH * 0.87, '#22d3ee', 16, 280);
+        this._addPopup(this.viewW / 2, this.viewH * 0.72, '🔥 DRIFT BOOST +300', '#22d3ee');
+      }
+      this.driftCharge = Math.max(0, this.driftCharge - dt * 2.5);
+      this.driftAngle *= Math.pow(0.06, dt);
+    }
+
+    // Balanced Non-Linear Acceleration & Speed Ceiling!
+    const offRoad = this.airY <= 2 && Math.abs(this.playerX) > 1.04;
+    const offRoadTop = sc.topSpeed * 0.56;
+    const bonusSpeed = (this.driftBoostTimer > 0 ? 1850 : 0) + (this.slipstream > 0.35 ? 1250 * this.slipstream : 0);
+    const targetTop = this.nitroActive
+      ? nitroTop + (this.driftBoostTimer > 0 ? 900 : 0)
+      : (offRoad ? offRoadTop : baseTop + bonusSpeed);
+
+    if (brakeDown && !wantDrift) {
+      this.speed = Math.max(1200, this.speed - 7800 * dt);
+    } else if (brakeDown && wantDrift) {
+      // Drift trims just ~10% speed so you hold razor arcade momentum around hairpins!
+      const driftCap = targetTop * 0.9;
+      if (this.speed > driftCap) this.speed = Math.max(driftCap, this.speed - 3600 * dt);
+      else this.speed = Math.min(driftCap, this.speed + 2400 * car.accelMult * dt);
+    } else if (this.speed < targetTop) {
+      // Non-linear torque: snappy low-gear launch, smooth upper-gear climb
+      const lowGearBoost = this.speed < baseTop * 0.68 ? 1.45 : 0.78;
+      const boostMult = this.nitroActive ? 2.2 : (this.driftBoostTimer > 0 ? 1.9 : 1.0);
+      this.speed = Math.min(targetTop, this.speed + 3600 * car.accelMult * lowGearBoost * boostMult * dt);
+    } else {
+      // Smooth progressive drag (forgiving on shoulders!)
+      const drag = offRoad ? 3400 : 2800;
+      this.speed = Math.max(targetTop, this.speed - drag * dt);
     }
 
     const prevZ = this.playerZ;
     this.playerZ += this.speed * dt;
     this.road.ensureAhead(this.playerZ);
-    this.road.updateTraffic(dt);
+    this.road.updateTraffic(dt, this.playerZ, baseTop);
 
-    const speedRatio = Math.min(1.35, this.speed / MAX_SPEED);
-    const curSeg = this.road.segmentByZ(this.playerZ);
-
-    // Steering + authentic OutRun centrifugal curve drift!
-    const steerKey = (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0);
+    // Velocity-damped steering (never twitchy at 275 MPH!)
     if (!this.touchDrag.active) {
-      const steerRate = 2.15 * Math.min(1, 0.45 + speedRatio * 0.75);
-      this.playerX += steerKey * steerRate * dt;
-      this.visualSteer += (steerKey - this.visualSteer) * Math.min(1, dt * 10);
+      const steerDamp = Math.max(0.72, 1.06 - speedRatio * 0.24);
+      const driftTurnBonus = wantDrift ? 1.24 : 1.0;
+      const steerRate = 2.05 * car.gripMult * steerDamp * driftTurnBonus * Math.min(1, 0.42 + speedRatio * 0.7);
+      this.playerX += steerInput * steerRate * dt;
+      this.visualSteer += (steerInput - this.visualSteer) * Math.min(1, dt * 10);
     } else {
       this.visualSteer *= 0.88;
     }
 
-    // Centrifugal pull on curves
-    const curvePull = (curSeg?.curve || 0) * speedRatio * speedRatio * CENTRIFUGAL * dt;
+    // Centrifugal curve pull (reduced slightly during active grip/drift)
+    const curvePull = (curSeg?.curve || 0) * speedRatio * speedRatio * (0.24 / car.gripMult) * (wantDrift ? 0.76 : 1.0) * dt;
     this.playerX -= curvePull;
-    this.playerX = Math.max(-1.68, Math.min(1.68, this.playerX));
+    this.playerX = Math.max(-1.62, Math.min(1.62, this.playerX));
 
-    // Parallax sky & horizon shift
-    this.skyOffset += (curSeg?.curve || 0) * speedRatio * dt * 18;
+    // Smooth camera horizon banking into corners!
+    const targetRoll = -(curSeg?.curve || 0) * speedRatio * 0.009;
+    this.horizonRoll += (targetRoll - this.horizonRoll) * Math.min(1, dt * 5);
+    this.skyOffset += (curSeg?.curve || 0) * speedRatio * dt * 16;
 
-    // Score ticks up continuously with speed, Nitro, and Combo!
-    const mult = (1 + this.combo * 0.25) * (this.nitroActive ? 1.5 : 1);
-    this.score += (this.speed / 120) * dt * mult;
+    // Score ticks up continuously
+    const fever = this.combo >= 10;
+    const mult = (1 + this.combo * 0.22) * (this.nitroActive ? 1.45 : 1) * (fever ? 1.3 : 1) * sc.scoreMult;
+    this.score += (this.speed / 95) * dt * mult;
 
-    // Check Boost Pads & Checkpoint Gates at the player car's visual road position!
-    const carZOffset = SEG_LEN * 5.6;
+    // Boost Pads, Jump Ramps & Checkpoints at visual car Z!
     const prevIdx = Math.floor((prevZ + carZOffset) / SEG_LEN);
     const curIdx = Math.floor((this.playerZ + carZOffset) / SEG_LEN);
     for (let idx = prevIdx; idx <= curIdx; idx++) {
       const seg = this.road.segmentAt(idx);
       if (!seg) continue;
-      if (seg.boostPad && !seg.boostPad.hit && Math.abs(this.playerX - seg.boostPad.x) < 0.44) {
+
+      if (seg.boostPad && !seg.boostPad.hit && this.airY <= 8 && Math.abs(this.playerX - seg.boostPad.x) < 0.46) {
         seg.boostPad.hit = true;
-        this.speed = Math.min(NITRO_SPEED + 1200, this.speed + 3800);
-        this.nitro = Math.min(100, this.nitro + 30);
+        this.speed = Math.min(nitroTop + 1400, this.speed + 2600);
+        this.driftBoostTimer = Math.max(this.driftBoostTimer, 0.9);
+        this.nitro = Math.min(100, this.nitro + 28 * car.nitroCharge);
         this.score += 350;
         this.shake = Math.max(this.shake, 5);
         this.audio.playBoostPad();
+        this._haptic(20);
         this._emitSparks(this.viewW / 2, this.viewH * 0.84, '#22d3ee', 16, 300);
         this._addPopup(this.viewW / 2, this.viewH * 0.72, '⚡ TURBO PAD +350', '#22d3ee');
       }
+
+      if (seg.jumpRamp && !seg.jumpRamp.hit && this.airY <= 8 && Math.abs(this.playerX - seg.jumpRamp.x) < 0.44) {
+        seg.jumpRamp.hit = true;
+        this.airVy = 320 + speedRatio * 140;
+        this.airY = 2;
+        this.nitro = Math.min(100, this.nitro + 22 * car.nitroCharge);
+        this.score += 400;
+        this.audio.playJump();
+        this._haptic(24);
+        this._addPopup(this.viewW / 2, this.viewH * 0.66, '🚀 AIRTIME +400!', '#f472b6');
+      }
+
       if (seg.isCheckpoint && !seg.checkpointHit) {
         seg.checkpointHit = true;
+        const clutch = this.timeLeft < 1.8;
         this.zone++;
-        const ext = Math.max(13, 19 - Math.floor((this.zone - 2) * 0.8));
-        this.timeLeft = Math.min(55, this.timeLeft + ext);
+        const ext = Math.max(15, sc.timeExtBase - Math.floor((this.zone - 2) * 0.7));
+        this.timeLeft = Math.min(58, this.timeLeft + ext);
         this.nitro = Math.min(100, this.nitro + 35);
-        const bonus = 1200 + this.zone * 300;
+        let bonus = 1200 + this.zone * 320;
+        let subMsg = `+${ext}s EXTENDED · +${bonus}`;
+
+        // Rival Duel Resolution!
+        if (this.road.rival && this.road.rival.active) {
+          const rv = this.road.rival;
+          rv.active = false;
+          if (this.playerZ + carZOffset >= rv.z - SEG_LEN * 2) {
+            this.rivalsBeaten++;
+            bonus += 2000;
+            subMsg = `🏆 BEAT ${rv.name} (+2000) · +${ext}s`;
+          } else {
+            subMsg = `${rv.name} ESCAPED · +${ext}s`;
+          }
+          this.dom.rivalChip.classList.add('hidden');
+        }
+
+        if (clutch) {
+          bonus += 1000;
+          this.slowMoTimer = 0.42;
+          subMsg = `CLUTCH SAVE +1000 · +${ext}s!`;
+        }
         this.score += bonus;
         const zName = ZONES[(this.zone - 1) % ZONES.length].name;
-        this.dom.zoneBanner.textContent = zName;
+        this.dom.zoneBanner.textContent = `${zName} · ${sc.name}`;
         this.audio.playCheckpoint();
-        this._showCallout(`+${ext}s EXTENDED · +${bonus} · ${zName}`, `CHECKPOINT ${this.zone - 1}!`, 1700);
+        this._haptic(35);
+        this._showCallout(`${subMsg} · ${zName}`, clutch ? 'CLUTCH CHECKPOINT!' : `CHECKPOINT ${this.zone - 1}!`, 1750);
+
+        // Spawn a Rival Boss every even zone!
+        if (this.zone % 2 === 0) {
+          const rv = this.road.spawnRival(this.playerZ, this.zone, baseTop);
+          setTimeout(() => {
+            if (this.state === 'playing' && this.road.rival?.active) {
+              this._showCallout('BEAT THEM TO THE NEXT CHECKPOINT (+2000)', `⚔ RIVAL: ${rv.name}!`, 1500);
+            }
+          }, 1850);
+        }
       }
     }
 
-    // Traffic Collision & Near-Miss Combo Check (aligned to the car's bumper at H * 0.85)!
-    const playerFrontZ = this.playerZ + carZOffset;
-    for (const car of this.road.cars) {
-      const dz = car.z - playerFrontZ;
-      const dx = Math.abs(this.playerX - car.x);
+    // Traffic Collision, Nitro Shunt Takedown, Stereo Doppler Whoosh & Near-Miss!
+    for (const tc of this.road.cars) {
+      const dz = tc.z - playerFrontZ;
+      const dx = Math.abs(this.playerX - tc.x);
 
-      // Direct collision
-      if (Math.abs(dz) < SEG_LEN * 1.15 && dx < (car.w + 0.14) && car.bumpedTimer <= 0) {
-        car.bumpedTimer = 0.7;
-        car.x += (car.x >= this.playerX ? 0.35 : -0.35);
-        this.speed = Math.max(2200, this.speed * 0.36);
-        this.nitroActive = false;
-        this.combo = 0;
-        this.comboTimer = 0;
-        this.crashTimer = 0.55;
-        this.shake = 18;
-        this.audio.playCrash();
-        this._emitSparks(this.viewW / 2, this.viewH * 0.82, '#facc15', 26, 360);
-        this._emitSparks(this.viewW / 2, this.viewH * 0.82, '#f43f8e', 18, 290);
-        this._addPopup(this.viewW / 2, this.viewH * 0.68, '💥 CRASH!', '#fb7185');
+      // Stereo-panned Doppler Whoosh when flying past!
+      if (!tc.passedSound && dz < 0 && dz > -SEG_LEN * 3 && this.speed > 5500) {
+        tc.passedSound = true;
+        this.audio.playPassWhoosh((tc.x - this.playerX) * 0.9);
       }
-      // Thrilling high-speed Near Miss!
-      else if (!car.nearMissed && dz < 0 && dz > -SEG_LEN * 2.4 && dx >= (car.w + 0.12) && dx < 0.72 && this.speed > 7400) {
-        car.nearMissed = true;
+
+      // Skip collisions while flying cleanly airborne over cars!
+      if (this.airY > 24) continue;
+
+      if (Math.abs(dz) < SEG_LEN * 1.1 && dx < (tc.w + car.hitbox) && tc.bumpedTimer <= 0 && this.graceTimer <= 0) {
+        tc.bumpedTimer = 0.8;
+        const pushDir = tc.x >= this.playerX ? 1 : -1;
+        if (this.nitroActive) {
+          // NITRO SHUNT TAKEDOWN! Knock traffic sideways in golden sparks without losing momentum!
+          tc.shuntedVx = pushDir * 4.2;
+          this.speed *= 0.88;
+          this.score += 500;
+          this.shake = 12;
+          this.audio.playShunt();
+          this._haptic(30);
+          this._emitSparks(this.viewW / 2 + pushDir * 45, this.viewH * 0.82, '#22d3ee', 22, 340);
+          this._emitSparks(this.viewW / 2 + pushDir * 45, this.viewH * 0.82, '#facc15', 16, 280);
+          this._addPopup(this.viewW / 2, this.viewH * 0.67, '⚡ NITRO SHUNT +500!', '#22d3ee');
+        } else {
+          // Balanced forgiving arcade bounce (58% speed retention + brief grace blink!)
+          tc.shuntedVx = pushDir * 1.8;
+          this.speed = Math.max(2400, this.speed * 0.58);
+          this.driftBoostTimer = 0;
+          this.driftCharge = 0;
+          this.combo = 0;
+          this.comboTimer = 0;
+          this.crashTimer = 0.5;
+          this.graceTimer = 0.85;
+          this.shake = 16;
+          this.audio.playCrash();
+          this._haptic(45);
+          this._emitSparks(this.viewW / 2, this.viewH * 0.82, '#facc15', 22, 340);
+          this._emitSparks(this.viewW / 2, this.viewH * 0.82, '#f43f8e', 16, 270);
+          this._addPopup(this.viewW / 2, this.viewH * 0.68, '💥 IMPACT!', '#fb7185');
+        }
+      } else if (!tc.nearMissed && dz < 0 && dz > -SEG_LEN * 2.5 && dx >= (tc.w + car.hitbox - 0.02) && dx < 0.72 && this.speed > sc.topSpeed * 0.55) {
+        tc.nearMissed = true;
         this.nearMisses++;
         this.combo = Math.min(10, this.combo + 1);
-        this.comboTimer = 4.0;
-        const pts = 220 * this.combo;
+        this.comboTimer = 4.4;
+        const pts = Math.round(220 * this.combo * sc.scoreMult);
         this.score += pts;
-        this.nitro = Math.min(100, this.nitro + 18);
+        this.nitro = Math.min(100, this.nitro + 18 * car.nitroCharge);
         this.audio.playNearMiss(this.combo);
-        const sideX = this.viewW / 2 + (car.x > this.playerX ? 68 : -68);
+        this._haptic(14);
+        const sideX = this.viewW / 2 + (tc.x > this.playerX ? 68 : -68);
         this._emitSparks(sideX, this.viewH * 0.81, '#fef08a', 12, 240);
-        this._addPopup(sideX, this.viewH * 0.7, `NEAR MISS ×${this.combo} +${pts}`, '#facc15');
+        this._addPopup(sideX, this.viewH * 0.7, this.combo === 10 ? `🔥 FEVER ×10 +${pts}` : `NEAR MISS ×${this.combo} +${pts}`, '#facc15');
       }
     }
 
-    // Drift smoke & off-road sparks
-    const drifting = Math.abs(this.visualSteer) > 0.45 && speedRatio > 0.55 && Math.abs(curSeg?.curve || 0) > 1.4;
-    if ((drifting || offRoad) && Math.random() < 0.55) {
-      const col = offRoad ? '#f43f8e' : 'rgba(244, 114, 182, 0.75)';
-      this._emitSmoke(this.viewW / 2 - 42, this.viewH * 0.88, col);
-      this._emitSmoke(this.viewW / 2 + 42, this.viewH * 0.88, col);
+    // Drift smoke, off-road gravel sparks & Fever light ribbons
+    const driftingVisual = wantDrift || (Math.abs(this.visualSteer) > 0.5 && speedRatio > 0.6 && Math.abs(curSeg?.curve || 0) > 1.8);
+    if ((driftingVisual || offRoad) && this.airY <= 4 && Math.random() < 0.6) {
+      const col = offRoad ? '#f43f8e' : (this.driftCharge >= 0.48 ? 'rgba(34, 211, 238, 0.8)' : 'rgba(244, 114, 182, 0.75)');
+      this._emitSmoke(this.viewW / 2 - 40, this.viewH * 0.88, col);
+      this._emitSmoke(this.viewW / 2 + 40, this.viewH * 0.88, col);
     }
 
-    this.audio.updateEngine(speedRatio, drifting, this.nitroActive);
+    if (fever || this.nitroActive || this.driftBoostTimer > 0) {
+      this.feverTrails.push({ x: this.viewW / 2 + this.visualSteer * 18, y: this.viewH * 0.84 - this.airY * 0.45, life: 0.34 });
+      if (this.feverTrails.length > 20) this.feverTrails.shift();
+    }
+    for (let i = this.feverTrails.length - 1; i >= 0; i--) {
+      this.feverTrails[i].y += 210 * dt;
+      this.feverTrails[i].life -= dt;
+      if (this.feverTrails[i].life <= 0) this.feverTrails.splice(i, 1);
+    }
+
+    // Update audio engine (with tunnel acoustic echo + fever + off-road rumble!)
+    this.audio.updateEngine(speedRatio, driftingVisual, this.nitroActive, !!curSeg?.tunnel, fever, offRoad);
 
     // Sync HUD
-    const mph = Math.round((this.speed / MAX_SPEED) * 195);
+    const mph = Math.round((this.speed / sc.topSpeed) * sc.mph);
+    if (mph > this.topMph) this.topMph = mph;
     this.dom.hudMph.textContent = String(mph);
     this.dom.hudScore.textContent = Math.floor(this.score).toLocaleString();
     this.dom.hudZone.textContent = String(this.zone);
@@ -519,8 +892,32 @@ class Turbo84Game {
     this.dom.timerBox.classList.toggle('low', this.timeLeft <= 8);
     this.dom.nitroFill.style.width = `${Math.round(this.nitro)}%`;
     this.dom.btnNitro.classList.toggle('ready', this.nitro >= 18);
+
+    // Status chip (Drift Charge / Slipstream / Fever)
+    if (this.driftCharge >= 0.48) {
+      this.dom.statusChip.textContent = '🔥 RELEASE DRIFT BOOST!';
+      this.dom.statusChip.classList.remove('hidden');
+    } else if (this.slipstream > 0.35) {
+      this.dom.statusChip.textContent = '💨 SLIPSTREAM +25 MPH';
+      this.dom.statusChip.classList.remove('hidden');
+    } else if (this.airY > 10) {
+      this.dom.statusChip.textContent = '🚀 AIRBORNE!';
+      this.dom.statusChip.classList.remove('hidden');
+    } else {
+      this.dom.statusChip.classList.add('hidden');
+    }
+
+    // Rival distance chip
+    if (this.road.rival && this.road.rival.active) {
+      const distM = Math.round((this.road.rival.z - playerFrontZ) / 25);
+      this.dom.rivalChip.textContent = distM >= 0 ? `⚔ ${this.road.rival.name} +${distM}m` : `✓ LEADING ${this.road.rival.name} ${Math.abs(distM)}m`;
+      this.dom.rivalChip.classList.remove('hidden');
+    } else {
+      this.dom.rivalChip.classList.add('hidden');
+    }
+
     this.dom.comboChip.classList.toggle('hidden', this.combo < 1);
-    if (this.combo >= 1) this.dom.comboChip.textContent = `NEAR MISS ×${this.combo}`;
+    if (this.combo >= 1) this.dom.comboChip.textContent = fever ? '🔥 OUTRUN FEVER ×10' : `NEAR MISS ×${this.combo}`;
   }
 
   _project(p, camX, camY, camZ, camDepth, halfW, horizonY, projW, projH) {
@@ -539,31 +936,34 @@ class Turbo84Game {
     const W = this.viewW;
     const H = this.viewH;
     const halfW = W / 2;
-    const horizonY = Math.round(H * 0.44);
+    const horizonY = Math.round(H * 0.44 + this.airY * 0.16);
     const projW = Math.min(W * 0.5, H * 0.66);
     const projH = H * 0.5;
 
-    const fov = this.nitroActive ? 110 : 96;
+    const fov = this.nitroActive ? 110 : (this.driftBoostTimer > 0 ? 104 : 96);
     const camDepth = 1 / Math.tan(((fov / 2) * Math.PI) / 180);
     const baseSeg = this.road.segmentByZ(this.playerZ);
     const basePercent = (this.playerZ % SEG_LEN) / SEG_LEN;
     const playerY = baseSeg.p1.world.y + (baseSeg.p2.world.y - baseSeg.p1.world.y) * basePercent;
-    const zone = ZONES[baseSeg.zoneIdx % ZONES.length];
+    const zone = getBlendedPalette(baseSeg.index);
 
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
+    // Subtle Horizon Banking Roll + Screen Shake!
     const sx = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
     const sy = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
-    ctx.translate(sx, sy);
+    ctx.translate(halfW + sx, H * 0.5 + sy);
+    ctx.rotate(this.horizonRoll);
+    ctx.translate(-halfW, -H * 0.5);
 
-    // 1. 80's Synthwave Gradient Sky + Twinkling Starfield
-    const skyG = ctx.createLinearGradient(0, 0, 0, horizonY + 14);
+    // 1. Seamless Morphed 80's Synthwave Sky + Twinkling Stars
+    const skyG = ctx.createLinearGradient(0, -40, 0, horizonY + 20);
     skyG.addColorStop(0, zone.skyTop);
     skyG.addColorStop(0.58, zone.skyMid);
     skyG.addColorStop(1, zone.skyBot);
     ctx.fillStyle = skyG;
-    ctx.fillRect(-20, -20, W + 40, horizonY + 40);
+    ctx.fillRect(-60, -60, W + 120, horizonY + 90);
 
     for (const st of this.stars) {
       const tw = 0.4 + 0.6 * Math.abs(Math.sin(this.time * 2.2 + st.tw));
@@ -584,7 +984,6 @@ class Turbo84Game {
     ctx.beginPath();
     ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
     ctx.fill();
-    // Classic synthwave horizontal slice cutouts across lower half of sun
     ctx.fillStyle = zone.skyMid;
     for (let s = 0; s < 6; s++) {
       const syLine = sunY + sunR * (0.1 + s * 0.145);
@@ -593,18 +992,18 @@ class Turbo84Game {
     }
     ctx.restore();
 
-    // 3. Two-Layer Parallax Wireframe Mountains / Tokyo Skyline!
-    this._drawMountains(ctx, W, horizonY, this.skyOffset * 0.8, 0.22, zone.mtnBack, zone.mtnEdge, 0.45, baseSeg.zoneIdx === 1);
-    this._drawMountains(ctx, W, horizonY, this.skyOffset * 1.6, 0.13, zone.mtnFront, zone.mtnEdge, 0.85, baseSeg.zoneIdx === 1);
+    // 3. Two-Layer Parallax Wireframe Mountains / Tokyo Skyline
+    this._drawMountains(ctx, W, horizonY, this.skyOffset * 0.8, 0.22, zone.mtnBack, zone.mtnEdge, 0.45, zone.isCity);
+    this._drawMountains(ctx, W, horizonY, this.skyOffset * 1.6, 0.13, zone.mtnFront, zone.mtnEdge, 0.85, zone.isCity);
 
-    // Base ground below horizon
+    // Ground below horizon
     ctx.fillStyle = zone.groundA;
-    ctx.fillRect(-20, horizonY, W + 40, H - horizonY + 40);
+    ctx.fillRect(-60, horizonY, W + 120, H - horizonY + 80);
 
-    // 4. Forward Projection Pass (nearest -> farthest, computing curve offsets & hill clipping)
+    // 4. Forward Projection Pass
     let x = 0;
     let dx = -(baseSeg.curve * basePercent);
-    let maxY = H + 20;
+    let maxY = H + 50;
     const drawSegs = [];
 
     for (let n = 0; n < DRAW_DIST; n++) {
@@ -612,7 +1011,7 @@ class Turbo84Game {
       if (!seg) break;
 
       const camX = this.playerX * ROAD_W * 0.44;
-      const camY = playerY + CAMERA_H;
+      const camY = playerY + CAMERA_H + this.airY * 1.8;
       const camZ = this.playerZ;
 
       this._project(seg.p1, camX - x, camY, camZ, camDepth, halfW, horizonY, projW, projH);
@@ -626,49 +1025,80 @@ class Turbo84Game {
         continue;
       }
 
-      const zPal = ZONES[seg.zoneIdx % ZONES.length];
+      const zPal = getBlendedPalette(seg.index);
       this._drawSegment(ctx, W, seg, zPal);
       maxY = seg.p2.screen.y;
       drawSegs.push(seg);
     }
 
-    // 5. Back-to-Front Painter Pass: Roadside Props, Overhead Neon Arches, Checkpoints & Retro Traffic!
+    // 5. Back-to-Front Painter Pass: Props, Tunnels, Traffic & Rival Boss
     const carsBySeg = new Map();
-    for (const car of this.road.cars) {
-      const cIdx = Math.floor(car.z / SEG_LEN);
+    for (const tc of this.road.cars) {
+      const cIdx = Math.floor(tc.z / SEG_LEN);
       if (cIdx >= baseSeg.index && cIdx < baseSeg.index + DRAW_DIST) {
         if (!carsBySeg.has(cIdx)) carsBySeg.set(cIdx, []);
-        carsBySeg.get(cIdx).push(car);
+        carsBySeg.get(cIdx).push(tc);
       }
     }
+    const rvSegIdx = (this.road.rival && this.road.rival.active) ? Math.floor(this.road.rival.z / SEG_LEN) : -1;
 
     for (let i = drawSegs.length - 1; i >= 0; i--) {
       const seg = drawSegs[i];
-      const sc = seg.p1.screen.scale;
-      if (sc <= 0) continue;
+      if (seg.p1.screen.scale <= 0) continue;
 
       for (const sp of seg.sprites) {
-        this._drawProp(ctx, seg, sp, projW, projH);
+        this._drawProp(ctx, seg, sp, zone.rain);
       }
-
       const segCars = carsBySeg.get(seg.index);
       if (segCars) {
-        for (const car of segCars) {
-          this._drawTrafficCar(ctx, seg, car, projW, projH);
-        }
+        for (const tc of segCars) this._drawTrafficCar(ctx, seg, tc, zone.rain);
+      }
+      if (seg.index === rvSegIdx) {
+        this._drawRivalCar(ctx, seg, this.road.rival, zone.rain);
       }
     }
 
-    // 6. High-Speed Nitro Warp Lines!
-    if (this.nitroActive || this.speed > MAX_SPEED * 0.96) {
+    // 6. Night Headlight Cones on the Asphalt!
+    if (zone.night || baseSeg.tunnel) {
       ctx.save();
-      ctx.strokeStyle = this.nitroActive ? 'rgba(34, 211, 238, 0.55)' : 'rgba(244, 114, 182, 0.25)';
-      ctx.lineWidth = this.nitroActive ? 2.2 : 1.3;
-      const lines = this.nitroActive ? 18 : 8;
+      const hg = ctx.createRadialGradient(halfW + this.visualSteer * 24, H * 0.78, 12, halfW + this.visualSteer * 35, H * 0.62, H * 0.34);
+      hg.addColorStop(0, 'rgba(254, 249, 195, 0.24)');
+      hg.addColorStop(1, 'transparent');
+      ctx.fillStyle = hg;
+      ctx.beginPath();
+      ctx.moveTo(halfW - 35, H * 0.84);
+      ctx.lineTo(halfW - 140 + this.visualSteer * 55, H * 0.5);
+      ctx.lineTo(halfW + 140 + this.visualSteer * 55, H * 0.5);
+      ctx.lineTo(halfW + 35, H * 0.84);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 7. Slipstream Wind Ribbons & Nitro Warp Lines!
+    if (this.slipstream > 0.25) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(34, 211, 238, ${this.slipstream * 0.75})`;
+      ctx.lineWidth = 2.2;
+      for (const side of [-1, 1]) {
+        const off = ((this.time * 520) % 140);
+        ctx.beginPath();
+        ctx.moveTo(halfW + side * 24, H * 0.58 + off * 0.25);
+        ctx.quadraticCurveTo(halfW + side * 56, H * 0.7, halfW + side * 66, H * 0.88);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    if (this.nitroActive || this.driftBoostTimer > 0) {
+      ctx.save();
+      ctx.strokeStyle = this.nitroActive ? 'rgba(34, 211, 238, 0.52)' : 'rgba(250, 204, 21, 0.38)';
+      ctx.lineWidth = this.nitroActive ? 2.2 : 1.6;
+      const lines = this.nitroActive ? 18 : 10;
       for (let k = 0; k < lines; k++) {
         const ang = (Math.PI * 2 * k) / lines + (this.time * 0.3);
         const r0 = Math.min(W, H) * (0.28 + ((this.time * 4 + k * 0.37) % 0.28));
-        const r1 = r0 + Math.min(W, H) * (this.nitroActive ? 0.24 : 0.12);
+        const r1 = r0 + Math.min(W, H) * (this.nitroActive ? 0.24 : 0.14);
         ctx.beginPath();
         ctx.moveTo(halfW + Math.cos(ang) * r0, horizonY + Math.sin(ang) * r0);
         ctx.lineTo(halfW + Math.cos(ang) * r1, horizonY + Math.sin(ang) * r1);
@@ -677,7 +1107,40 @@ class Turbo84Game {
       ctx.restore();
     }
 
-    // 7. Particles (Drift Smoke & Near-Miss/Crash Sparks)
+    // 8. Tokyo Diagonal Synthwave Rain!
+    if (zone.rain && !baseSeg.tunnel) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.38)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (const rd of this.rainDrops) {
+        const rx = ((rd.x + this.time * 0.35 * rd.s) % 1) * W;
+        const ry = ((rd.y + this.time * 1.45 * rd.s) % 1) * H;
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - rd.l * 0.28, ry + rd.l);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 9. Fever / Nitro Light Ribbons behind Player Car
+    if (this.feverTrails.length > 2) {
+      ctx.save();
+      for (const side of [-38, 38]) {
+        ctx.strokeStyle = this.combo >= 10 ? '#f43f8e' : '#22d3ee';
+        ctx.lineWidth = 4;
+        ctx.globalAlpha = 0.55;
+        ctx.beginPath();
+        this.feverTrails.forEach((pt, idx) => {
+          if (idx === 0) ctx.moveTo(pt.x + side, pt.y);
+          else ctx.lineTo(pt.x + side, pt.y);
+        });
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 10. Particles (Smoke & Sparks)
     for (const p of this.particles) {
       const a = Math.max(0, p.life / p.maxLife);
       ctx.save();
@@ -699,10 +1162,10 @@ class Turbo84Game {
       ctx.restore();
     }
 
-    // 8. Rear-View 1984 Wedge Supercar!
+    // 11. Selectable 1984 Supercar / Cyber Bike (with Jump Shadow Separation!)
     this._drawPlayerCar(ctx, halfW, Math.round(H * 0.85), Math.min(1.15, Math.max(0.74, W / 560)));
 
-    // 9. Floating Arcade Popups
+    // 12. Floating Popups
     ctx.font = '900 italic 14px ui-monospace, monospace';
     ctx.textAlign = 'center';
     for (const pop of this.popups) {
@@ -729,8 +1192,8 @@ class Turbo84Game {
     const off = ((scroll % (step * 12)) + step * 12) % (step * 12);
 
     ctx.beginPath();
-    ctx.moveTo(-step, horizonY + 2);
-    for (let x = -step; x <= W + step * 2; x += step) {
+    ctx.moveTo(-step - 40, horizonY + 2);
+    for (let x = -step - 40; x <= W + step * 2 + 40; x += step) {
       const idx = Math.floor((x + off) / step);
       const hash = Math.abs(Math.sin(idx * 12.9898) * 43758.5453) % 1;
       const h = (0.25 + hash * 0.75) * maxH;
@@ -744,7 +1207,7 @@ class Turbo84Game {
         ctx.lineTo(drawX + step, horizonY - h * 0.2);
       }
     }
-    ctx.lineTo(W + step * 2, horizonY + 2);
+    ctx.lineTo(W + step * 2 + 40, horizonY + 2);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -756,27 +1219,30 @@ class Turbo84Game {
     const { x: x2, y: y2, w: w2 } = seg.p2.screen;
     const d = seg.dark;
 
-    // Ground band + glowing synthwave grid horizon bar
-    ctx.fillStyle = d ? pal.groundA : pal.groundB;
-    ctx.fillRect(-20, y2, W + 40, y1 - y2 + 1);
-    if (!d) {
+    // Ground band + glowing synthwave grid line
+    ctx.fillStyle = seg.tunnel ? '#050312' : (d ? pal.groundA : pal.groundB);
+    ctx.fillRect(-60, y2, W + 120, y1 - y2 + 1);
+    if (!d && !seg.tunnel) {
+      ctx.save();
       ctx.strokeStyle = pal.gridLine;
+      ctx.globalAlpha = 0.28;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(-20, y2);
-      ctx.lineTo(W + 20, y2);
+      ctx.moveTo(-60, y2);
+      ctx.lineTo(W + 60, y2);
       ctx.stroke();
+      ctx.restore();
     }
 
-    // Rumble strips (left & right shoulders)
+    // Rumble strips
     const r1 = w1 * 0.14;
     const r2 = w2 * 0.14;
     ctx.fillStyle = d ? pal.rumbleA : pal.rumbleB;
     this._quad(ctx, x1 - w1 - r1, y1, x1 - w1, y1, x2 - w2, y2, x2 - w2 - r2, y2);
     this._quad(ctx, x1 + w1, y1, x1 + w1 + r1, y1, x2 + w2 + r2, y2, x2 + w2, y2);
 
-    // Asphalt highway
-    ctx.fillStyle = seg.isCheckpoint ? '#fef08a' : (d ? pal.roadA : pal.roadB);
+    // Asphalt highway (darker glossy shade inside tunnels)
+    ctx.fillStyle = seg.isCheckpoint ? '#fef08a' : (seg.tunnel ? (d ? '#0b0e1e' : '#11162c') : (d ? pal.roadA : pal.roadB));
     this._quad(ctx, x1 - w1, y1, x1 + w1, y1, x2 + w2, y2, x2 - w2, y2);
 
     // Glowing edge lines
@@ -786,19 +1252,22 @@ class Turbo84Game {
     this._quad(ctx, x1 - w1, y1, x1 - w1 + e1, y1, x2 - w2 + e2, y2, x2 - w2, y2);
     this._quad(ctx, x1 + w1 - e1, y1, x1 + w1, y1, x2 + w2, y2, x2 + w2 - e2, y2);
 
-    // 3-lane dashed neon lane dividers
+    // 3-lane dashed neon dividers
     if (!d) {
       const lw1 = Math.max(1.2, w1 * 0.022);
       const lw2 = Math.max(1, w2 * 0.022);
+      ctx.save();
       ctx.fillStyle = pal.laneCol;
+      ctx.globalAlpha = 0.85;
       for (const laneFrac of [-0.33, 0.33]) {
         const lx1 = x1 + w1 * laneFrac;
         const lx2 = x2 + w2 * laneFrac;
         this._quad(ctx, lx1 - lw1, y1, lx1 + lw1, y1, lx2 + lw2, y2, lx2 - lw2, y2);
       }
+      ctx.restore();
     }
 
-    // Glowing Boost Pad on the road surface!
+    // Glowing Boost Pad
     if (seg.boostPad) {
       const bx1 = x1 + w1 * seg.boostPad.x;
       const bx2 = x2 + w2 * seg.boostPad.x;
@@ -808,6 +1277,19 @@ class Turbo84Game {
       this._quad(ctx, bx1 - bw1, y1, bx1 + bw1, y1, bx2 + bw2, y2, bx2 - bw2, y2);
       ctx.fillStyle = '#fef08a';
       this._quad(ctx, bx1 - bw1 * 0.5, y1, bx1 + bw1 * 0.5, y1, bx2 + bw2 * 0.5, y2, bx2 - bw2 * 0.5, y2);
+    }
+
+    // Glowing Magenta Jump Ramp!
+    if (seg.jumpRamp) {
+      const rx1 = x1 + w1 * seg.jumpRamp.x;
+      const rx2 = x2 + w2 * seg.jumpRamp.x;
+      const rw1 = w1 * 0.24;
+      const rw2 = w2 * 0.24;
+      const lift = Math.max(3, w2 * 0.09);
+      ctx.fillStyle = '#f43f8e';
+      this._quad(ctx, rx1 - rw1, y1, rx1 + rw1, y1, rx2 + rw2, y2 - lift, rx2 - rw2, y2 - lift);
+      ctx.fillStyle = '#fef08a';
+      this._quad(ctx, rx1 - rw1 * 0.45, y1, rx1 + rw1 * 0.45, y1, rx2 + rw2 * 0.45, y2 - lift, rx2 - rw2 * 0.45, y2 - lift);
     }
   }
 
@@ -821,20 +1303,42 @@ class Turbo84Game {
     ctx.fill();
   }
 
-  _drawProp(ctx, seg, sp, projW, projH) {
+  _drawProp(ctx, seg, sp, wetRoad) {
     const { x, y, w, scale } = seg.p1.screen;
     if (y >= seg.clip) return;
-    const hUnit = scale * projH * 280;
+    const hUnit = scale * this.viewH * 0.5 * 280;
     if (hUnit < 2) return;
 
     ctx.save();
-    // Clip cleanly against hill crest
     ctx.beginPath();
-    ctx.rect(-20, -20, this.viewW + 40, seg.clip + 20);
+    ctx.rect(-60, -60, this.viewW + 120, seg.clip + 60);
     ctx.clip();
 
-    if (sp.kind === 'arch') {
-      // Full-width glowing neon highway archway!
+    if (sp.kind === 'tunnelrib') {
+      // Rib-vaulted Neon Synthwave Tunnel Arch!
+      const archH = Math.max(12, w * 0.88);
+      ctx.fillStyle = 'rgba(6, 4, 22, 0.72)';
+      ctx.beginPath();
+      ctx.moveTo(x - w * 1.35, y);
+      ctx.lineTo(x - w * 1.35, y - archH * 0.72);
+      ctx.quadraticCurveTo(x, y - archH * 1.45, x + w * 1.35, y - archH * 0.72);
+      ctx.lineTo(x + w * 1.35, y);
+      ctx.lineTo(x + w * 1.12, y);
+      ctx.lineTo(x + w * 1.12, y - archH * 0.62);
+      ctx.quadraticCurveTo(x, y - archH * 1.18, x - w * 1.12, y - archH * 0.62);
+      ctx.lineTo(x - w * 1.12, y);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = sp.color;
+      ctx.lineWidth = Math.max(2, w * 0.045);
+      ctx.beginPath();
+      ctx.moveTo(x - w * 1.14, y);
+      ctx.lineTo(x - w * 1.14, y - archH * 0.62);
+      ctx.quadraticCurveTo(x, y - archH * 1.18, x + w * 1.14, y - archH * 0.62);
+      ctx.lineTo(x + w * 1.14, y);
+      ctx.stroke();
+    } else if (sp.kind === 'arch') {
       const archH = Math.max(8, w * 0.72);
       ctx.strokeStyle = sp.color;
       ctx.lineWidth = Math.max(2, w * 0.045);
@@ -847,36 +1351,50 @@ class Turbo84Game {
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = Math.max(1, w * 0.014);
       ctx.stroke();
-    } else if (sp.kind === 'checkpoint') {
-      // Giant glowing CHECKPOINT twin-pillar gantry!
+      if (wetRoad) {
+        ctx.globalAlpha = 0.2;
+        ctx.fillStyle = sp.color;
+        ctx.fillRect(x - w * 0.9, y, w * 1.8, Math.max(2, w * 0.08));
+      }
+    } else if (sp.kind === 'checkpoint' || sp.kind === 'startgate') {
+      const isStart = sp.kind === 'startgate';
       const gH = Math.max(14, w * 0.88);
       const pW = Math.max(3, w * 0.09);
       ctx.fillStyle = '#0f172a';
-      ctx.strokeStyle = '#22d3ee';
+      ctx.strokeStyle = isStart ? '#facc15' : '#22d3ee';
       ctx.lineWidth = Math.max(1.5, w * 0.02);
       ctx.fillRect(x - w * 1.16 - pW, y - gH, pW, gH);
       ctx.strokeRect(x - w * 1.16 - pW, y - gH, pW, gH);
       ctx.fillRect(x + w * 1.16, y - gH, pW, gH);
       ctx.strokeRect(x + w * 1.16, y - gH, pW, gH);
-      // Overhead banner
       const bH = Math.max(6, gH * 0.28);
-      ctx.fillStyle = '#f43f8e';
+      ctx.fillStyle = isStart ? '#1e1b4b' : '#f43f8e';
       ctx.fillRect(x - w * 1.16 - pW, y - gH, w * 2.32 + pW * 2, bH);
       ctx.strokeStyle = '#fef08a';
       ctx.strokeRect(x - w * 1.16 - pW, y - gH, w * 2.32 + pW * 2, bH);
       if (bH > 11) {
         ctx.fillStyle = '#ffffff';
-        ctx.font = `900 italic ${Math.round(bH * 0.68)}px ui-monospace, monospace`;
+        ctx.font = `900 italic ${Math.round(bH * 0.65)}px ui-monospace, monospace`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('CHECKPOINT', x, y - gH + bH * 0.52);
+        ctx.fillText(isStart ? 'TURBO 84 · START' : 'CHECKPOINT', x, y - gH + bH * 0.52);
+      }
+      // Animated 3-2-1-GO starting grid lights!
+      if (isStart && bH > 10) {
+        const lit = this.state === 'playing' ? 4 : (4 - this.lastCountStep);
+        for (let l = 0; l < 3; l++) {
+          const lx = x + (l - 1) * (w * 0.28);
+          const ly = y - gH + bH + Math.max(5, bH * 0.36);
+          ctx.fillStyle = this.state === 'playing' ? '#22c55e' : (l < lit ? '#f43f5e' : '#1e293b');
+          ctx.beginPath();
+          ctx.arc(lx, ly, Math.max(3, bH * 0.22), 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     } else {
       const px = x + w * sp.offset;
       const sc = (sp.scale || 1) * Math.max(4, w * 0.42);
-
       if (sp.kind === 'palm') {
-        // Iconic 80's neon palm silhouette!
         const lean = sp.offset < 0 ? -sc * 0.16 : sc * 0.16;
         ctx.strokeStyle = '#140826';
         ctx.lineWidth = Math.max(2, sc * 0.09);
@@ -884,7 +1402,6 @@ class Turbo84Game {
         ctx.moveTo(px, y);
         ctx.quadraticCurveTo(px + lean * 0.4, y - sc * 0.75, px + lean, y - sc * 1.45);
         ctx.stroke();
-        // Neon rim + palm fronds
         const tx = px + lean;
         const ty = y - sc * 1.45;
         ctx.strokeStyle = '#f472b6';
@@ -898,7 +1415,6 @@ class Turbo84Game {
           ctx.stroke();
         }
       } else if (sp.kind === 'city') {
-        // Neon Tokyo roadside light tower
         const tw = sc * 0.42;
         const th = sc * 1.65;
         ctx.fillStyle = '#090e24';
@@ -908,12 +1424,9 @@ class Turbo84Game {
         ctx.strokeRect(px - tw / 2, y - th, tw, th);
         if (tw > 8) {
           ctx.fillStyle = '#e879f9';
-          for (let r = 1; r < 5; r++) {
-            ctx.fillRect(px - tw * 0.3, y - th + (th * r) / 5.5, tw * 0.6, Math.max(1.5, th * 0.05));
-          }
+          for (let r = 1; r < 5; r++) ctx.fillRect(px - tw * 0.3, y - th + (th * r) / 5.5, tw * 0.6, Math.max(1.5, th * 0.05));
         }
       } else if (sp.kind === 'desert' || sp.kind === 'laser') {
-        // Glowing cyber obelisk / pylon
         const pw = sc * 0.22;
         const ph = sc * 1.3;
         ctx.fillStyle = '#1b0b24';
@@ -924,8 +1437,8 @@ class Turbo84Game {
         ctx.closePath();
         ctx.fill(); ctx.stroke();
       } else if (sp.kind === 'billboard') {
-        const bw = sc * 0.95;
-        const bh = sc * 0.45;
+        const bw = sc * 1.05;
+        const bh = sc * 0.48;
         const poleH = sc * 0.9;
         ctx.fillStyle = '#334155';
         ctx.fillRect(px - bw * 0.06, y - poleH, Math.max(2, bw * 0.12), poleH);
@@ -936,7 +1449,7 @@ class Turbo84Game {
         ctx.strokeRect(px - bw / 2, y - poleH - bh, bw, bh);
         if (bh > 11) {
           ctx.fillStyle = sp.color;
-          ctx.font = `900 italic ${Math.round(bh * 0.44)}px ui-monospace, monospace`;
+          ctx.font = `900 italic ${Math.round(bh * 0.42)}px ui-monospace, monospace`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText(sp.text, px, y - poleH - bh * 0.5);
@@ -962,7 +1475,7 @@ class Turbo84Game {
     ctx.restore();
   }
 
-  _drawTrafficCar(ctx, seg, car, projW, projH) {
+  _drawTrafficCar(ctx, seg, car, wetRoad) {
     const pct = (car.z % SEG_LEN) / SEG_LEN;
     const x = seg.p1.screen.x + (seg.p2.screen.x - seg.p1.screen.x) * pct;
     const y = seg.p1.screen.y + (seg.p2.screen.y - seg.p1.screen.y) * pct;
@@ -975,10 +1488,16 @@ class Turbo84Game {
 
     ctx.save();
     ctx.beginPath();
-    ctx.rect(-20, -20, this.viewW + 40, seg.clip + 20);
+    ctx.rect(-60, -60, this.viewW + 120, seg.clip + 60);
     ctx.clip();
 
-    // Ground shadow
+    // Wet Tokyo road reflection under taillights!
+    if (wetRoad) {
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.22)';
+      ctx.fillRect(cx - cw * 0.36, y + 1, cw * 0.72, ch * 0.42);
+    }
+
+    // Shadow
     ctx.fillStyle = 'rgba(0, 0, 0, 0.52)';
     ctx.beginPath();
     ctx.ellipse(cx, y, cw * 0.56, Math.max(2, ch * 0.14), 0, 0, Math.PI * 2);
@@ -989,7 +1508,7 @@ class Turbo84Game {
     ctx.fillRect(cx - cw * 0.48, y - ch * 0.28, cw * 0.16, ch * 0.28);
     ctx.fillRect(cx + cw * 0.32, y - ch * 0.28, cw * 0.16, ch * 0.28);
 
-    // Body silhouette
+    // Body
     ctx.fillStyle = '#111827';
     ctx.strokeStyle = car.color;
     ctx.lineWidth = Math.max(1.2, cw * 0.035);
@@ -1008,57 +1527,150 @@ class Turbo84Game {
     ctx.fill();
     ctx.stroke();
 
-    // Rear glass
     if (car.kind !== 'truck') {
       ctx.fillStyle = 'rgba(34, 211, 238, 0.28)';
       ctx.fillRect(cx - cw * 0.28, y - ch * 0.88, cw * 0.56, ch * 0.28);
     }
 
-    // Glowing neon rear taillight bar!
+    // Taillights + Blinking Amber Turn Signal when changing lanes!
     ctx.fillStyle = '#f43f5e';
     ctx.fillRect(cx - cw * 0.4, y - ch * 0.46, cw * 0.24, Math.max(2, ch * 0.13));
     ctx.fillRect(cx + cw * 0.16, y - ch * 0.46, cw * 0.24, Math.max(2, ch * 0.13));
+
+    if (car.blinkTimer > 0 && Math.floor(this.time * 10) % 2 === 0) {
+      const goRight = car.pendingLane > car.x;
+      ctx.fillStyle = '#facc15';
+      const bx = goRight ? cx + cw * 0.24 : cx - cw * 0.42;
+      ctx.fillRect(bx, y - ch * 0.54, cw * 0.18, Math.max(3, ch * 0.18));
+    }
+
+    ctx.restore();
+  }
+
+  _drawRivalCar(ctx, seg, rv, wetRoad) {
+    const pct = (rv.z % SEG_LEN) / SEG_LEN;
+    const x = seg.p1.screen.x + (seg.p2.screen.x - seg.p1.screen.x) * pct;
+    const y = seg.p1.screen.y + (seg.p2.screen.y - seg.p1.screen.y) * pct;
+    const w = seg.p1.screen.w + (seg.p2.screen.w - seg.p1.screen.w) * pct;
+    if (y >= seg.clip || w < 14) return;
+
+    const cx = x + w * rv.x;
+    const cw = Math.max(12, w * 0.42);
+    const ch = cw * 0.48;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-60, -60, this.viewW + 120, seg.clip + 60);
+    ctx.clip();
+
+    if (wetRoad) {
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.32)';
+      ctx.fillRect(cx - cw * 0.4, y + 1, cw * 0.8, ch * 0.45);
+    }
+
+    // Glowing Rival Supercar Silhouette
+    ctx.fillStyle = '#1e1b4b';
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = Math.max(1.8, cw * 0.045);
+    ctx.beginPath();
+    ctx.moveTo(cx - cw * 0.52, y - ch * 0.12);
+    ctx.lineTo(cx - cw * 0.44, y - ch * 0.62);
+    ctx.lineTo(cx - cw * 0.28, y - ch);
+    ctx.lineTo(cx + cw * 0.28, y - ch);
+    ctx.lineTo(cx + cw * 0.44, y - ch * 0.62);
+    ctx.lineTo(cx + cw * 0.52, y - ch * 0.12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Rival Spoiler & Blazing Neon Strip
+    ctx.fillStyle = '#f43f8e';
+    ctx.fillRect(cx - cw * 0.44, y - ch * 0.72, cw * 0.88, Math.max(2, ch * 0.12));
     ctx.fillStyle = '#fef08a';
-    ctx.fillRect(cx - cw * 0.1, y - ch * 0.42, cw * 0.2, Math.max(1.5, ch * 0.08));
+    ctx.fillRect(cx - cw * 0.36, y - ch * 0.42, cw * 0.72, Math.max(2, ch * 0.14));
+
+    // Floating Rival Tag
+    if (cw > 26) {
+      ctx.font = `900 ${Math.min(13, Math.max(9, Math.round(cw * 0.18)))}px ui-monospace, monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#facc15';
+      ctx.fillText(`⚔ ${rv.name}`, cx, y - ch - 8);
+    }
 
     ctx.restore();
   }
 
   _drawPlayerCar(ctx, cx, cy, sc) {
-    const bounce = this.state === 'playing' ? Math.sin(this.time * 36) * (Math.abs(this.playerX) > 1.04 ? 4 : 1.1) : 0;
-    const wobble = this.crashTimer > 0 ? Math.sin(this.time * 42) * 0.22 * (this.crashTimer / 0.55) : 0;
-    const tilt = this.visualSteer * 0.085 + wobble;
+    const car = this._car();
+    const isBike = car.id === 'cyberbike';
+    const bounce = this.state === 'playing' && this.airY <= 2
+      ? Math.sin(this.time * 34) * (Math.abs(this.playerX) > 1.04 ? 3.8 : 1.0)
+      : 0;
+    const wobble = this.crashTimer > 0 ? Math.sin(this.time * 42) * 0.2 * (this.crashTimer / 0.5) : 0;
+    const tilt = this.visualSteer * (isBike ? 0.22 : 0.085) + this.driftAngle * 0.42 + wobble;
+    const airOffset = this.airY * 0.55;
+    const boostFire = this.nitroActive || this.driftBoostTimer > 0;
 
     ctx.save();
-    ctx.translate(cx + this.visualSteer * 18, cy + bounce);
-    ctx.scale(sc, sc);
-    ctx.rotate(tilt);
+    if (this.graceTimer > 0 && Math.floor(this.time * 18) % 2 === 0) ctx.globalAlpha = 0.55;
 
-    // Neon Underglow
-    const ug = ctx.createRadialGradient(0, 12, 8, 0, 12, 82);
-    ug.addColorStop(0, this.nitroActive ? 'rgba(34, 211, 238, 0.72)' : 'rgba(244, 63, 142, 0.55)');
+    // Ground Shadow (stays on road while car flies off jump ramps!)
+    ctx.save();
+    ctx.translate(cx + this.visualSteer * 18, cy + 12);
+    ctx.scale(sc * Math.max(0.55, 1 - this.airY * 0.0025), sc * Math.max(0.55, 1 - this.airY * 0.0025));
+    const ug = ctx.createRadialGradient(0, 0, 6, 0, 0, isBike ? 52 : 82);
+    ug.addColorStop(0, boostFire ? 'rgba(34, 211, 238, 0.72)' : car.glow);
     ug.addColorStop(1, 'transparent');
     ctx.fillStyle = ug;
     ctx.beginPath();
-    ctx.ellipse(0, 14, 84, 22, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, isBike ? 48 : 84, 20, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
 
-    // Wide 80's rear tires
+    ctx.translate(cx + this.visualSteer * 18, cy + bounce - airOffset);
+    ctx.scale(sc * (1 + this.airY * 0.0014), sc * (1 + this.airY * 0.0014));
+    ctx.rotate(tilt);
+
+    if (isBike) {
+      // Iconic Neo-Tokyo Cyber Bike Silhouette!
+      ctx.fillStyle = '#050811';
+      ctx.beginPath(); ctx.roundRect(-14, -4, 28, 28, 6); ctx.fill();
+      if (boostFire) {
+        const fl = 28 + Math.sin(this.time * 55) * 9;
+        ctx.fillStyle = '#22d3ee';
+        ctx.beginPath(); ctx.moveTo(-8, 14); ctx.lineTo(0, 14 + fl); ctx.lineTo(8, 14); ctx.closePath(); ctx.fill();
+      }
+      const bg = ctx.createLinearGradient(0, -52, 0, 12);
+      bg.addColorStop(0, car.bodyTop); bg.addColorStop(1, car.bodyBot);
+      ctx.fillStyle = bg; ctx.strokeStyle = boostFire ? '#22d3ee' : car.trim; ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-22, 6); ctx.lineTo(-18, -26); ctx.lineTo(-9, -48); ctx.lineTo(9, -48); ctx.lineTo(18, -26); ctx.lineTo(22, 6);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      // Rider helmet
+      ctx.fillStyle = '#0f172a'; ctx.strokeStyle = '#a3e635'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, -50, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#f43f5e';
+      ctx.fillRect(-14, -12, 28, 6);
+      ctx.restore();
+      return;
+    }
+
+    // Wide 1984 Rear Tires
     ctx.fillStyle = '#050811';
     ctx.beginPath();
     ctx.roundRect(-62, -6, 22, 26, 4);
     ctx.roundRect(40, -6, 22, 26, 4);
     ctx.fill();
 
-    // Lower diffuser & twin exhausts
+    // Lower Diffuser
     ctx.fillStyle = '#111827';
     ctx.fillRect(-46, 2, 92, 14);
 
-    // Twin Nitro Plasma Afterburners!
-    if (this.nitroActive) {
-      const fl = 28 + Math.sin(this.time * 55) * 10;
+    // Twin Plasma Afterburners (Nitro or Drift-Boost!)
+    if (boostFire) {
+      const fl = (this.nitroActive ? 30 : 20) + Math.sin(this.time * 55) * 9;
       for (const ex of [-24, 24]) {
-        ctx.fillStyle = '#22d3ee';
+        ctx.fillStyle = this.nitroActive ? '#22d3ee' : '#facc15';
         ctx.beginPath();
         ctx.moveTo(ex - 9, 10); ctx.lineTo(ex, 10 + fl); ctx.lineTo(ex + 9, 10);
         ctx.closePath(); ctx.fill();
@@ -1069,13 +1681,13 @@ class Turbo84Game {
       }
     }
 
-    // Iconic 1984 Wedge Supercar Body (Testarossa / Countach silhouette!)
+    // Wedge Supercar Body
     const bodyG = ctx.createLinearGradient(0, -48, 0, 10);
-    bodyG.addColorStop(0, '#312e81');
-    bodyG.addColorStop(0.55, '#1e1b4b');
-    bodyG.addColorStop(1, '#0f172a');
+    bodyG.addColorStop(0, car.bodyTop);
+    bodyG.addColorStop(0.55, car.bodyMid);
+    bodyG.addColorStop(1, car.bodyBot);
     ctx.fillStyle = bodyG;
-    ctx.strokeStyle = this.nitroActive ? '#22d3ee' : '#f472b6';
+    ctx.strokeStyle = boostFire ? '#22d3ee' : car.trim;
     ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.moveTo(-64, 8);
@@ -1090,7 +1702,7 @@ class Turbo84Game {
     ctx.fill();
     ctx.stroke();
 
-    // Louvered rear windshield reflecting the neon sunset
+    // Louvered Rear Windshield
     const glassG = ctx.createLinearGradient(0, -42, 0, -22);
     glassG.addColorStop(0, '#f43f8e');
     glassG.addColorStop(0.5, '#3b0764');
@@ -1100,23 +1712,22 @@ class Turbo84Game {
     ctx.moveTo(-27, -41); ctx.lineTo(27, -41); ctx.lineTo(35, -24); ctx.lineTo(-35, -24);
     ctx.closePath();
     ctx.fill();
-    // Rear window slats
     ctx.strokeStyle = 'rgba(8, 4, 28, 0.72)';
     ctx.lineWidth = 2;
     for (let l = -36; l <= -28; l += 4) {
       ctx.beginPath(); ctx.moveTo(-28, l); ctx.lineTo(28, l); ctx.stroke();
     }
 
-    // Iconic 80's rear spoiler wing!
+    // Rear Spoiler Wing (DeLorean Flux gets glowing cyan flux coils!)
     ctx.fillStyle = '#0f172a';
-    ctx.strokeStyle = this.nitroActive ? '#22d3ee' : '#f43f8e';
+    ctx.strokeStyle = boostFire ? '#22d3ee' : car.trim;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.roundRect(-58, -26, 116, 7, 3);
     ctx.fill();
     ctx.stroke();
 
-    // Full-width synthwave taillight strip (flares bright white-red when braking!)
+    // Full-Width Synthwave Taillights
     ctx.fillStyle = this.keys.brake ? '#ffffff' : '#f43f5e';
     ctx.shadowColor = '#f43f5e';
     ctx.shadowBlur = this.keys.brake ? 20 : 12;
@@ -1124,13 +1735,13 @@ class Turbo84Game {
     ctx.fillRect(18, -13, 34, 8);
     ctx.shadowBlur = 0;
 
-    // License plate ("84")
+    // License Plate
     ctx.fillStyle = '#facc15';
-    ctx.fillRect(-13, -12, 26, 11);
+    ctx.fillRect(-15, -12, 30, 11);
     ctx.fillStyle = '#08041c';
-    ctx.font = '900 9px ui-monospace, monospace';
+    ctx.font = '900 8.5px ui-monospace, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('84', 0, -3.5);
+    ctx.fillText(car.plate, 0, -3.5);
 
     ctx.restore();
   }
@@ -1143,6 +1754,9 @@ class Turbo84Game {
     } catch { /* fallback */ }
     if (!scores.length) {
       try { scores = JSON.parse(localStorage.getItem(LOCAL_SCORES_KEY) || '[]'); } catch { scores = []; }
+    }
+    if (scores.length && scores[0]?.name) {
+      this.road.setChampionTag(scores[0].name);
     }
     this.dom.lbBox.classList.remove('hidden');
     this.dom.lbList.innerHTML = scores.length
@@ -1168,6 +1782,7 @@ class Turbo84Game {
       return;
     }
     if (result.scores.length) {
+      this.road.setChampionTag(result.scores[0].name);
       this.dom.lbList.innerHTML = result.scores.slice(0, 6).map((s, i) => `<li><span><span class="rank">#${i + 1}</span>${this._esc(s.name)}${s.verified ? ' ✓' : ''}</span><strong>${Number(s.score).toLocaleString()}</strong></li>`).join('');
     }
   }

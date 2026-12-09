@@ -56,7 +56,9 @@
           <strong id="hud-mph">0</strong>
           <span class="lbl">MPH</span>
         </div>
-        <button id="btn-mute" class="hud-btn" type="button" title="Mute / Unmute">🔊</button>
+        <button id="btn-radio" class="hud-btn radio-btn" type="button" title="Switch FM Station (R)">📻 <span id="radio-lbl">84.1</span></button>
+        <button id="btn-crt" class="hud-btn" type="button" title="Toggle CRT Scanlines (V)">📺</button>
+        <button id="btn-mute" class="hud-btn" type="button" title="Mute / Unmute (M)">🔊</button>
       </div>
     </header>
 
@@ -64,14 +66,25 @@
     <main class="stage-wrap">
       <canvas id="t84-canvas"></canvas>
 
-      <!-- Live Telemetry Strip (Nitro Bar + Zone Name + Near-Miss Combo) -->
+      <!-- Live Telemetry Strip (Nitro Bar + Live EQ + Zone + Status/Rival/Combo) -->
       <div class="dash-strip">
-        <div class="nitro-wrap">
-          <span class="nitro-lbl">⚡ NITRO</span>
-          <div class="nitro-bar"><div id="nitro-fill" class="nitro-fill"></div></div>
+        <div class="dash-left">
+          <div class="nitro-wrap">
+            <span class="nitro-lbl">⚡ NITRO</span>
+            <div class="nitro-bar"><div id="nitro-fill" class="nitro-fill"></div></div>
+          </div>
+          <div id="eq-bars" class="eq-bars" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+          </div>
         </div>
-        <div id="zone-banner" class="zone-chip">MIAMI SUNSET</div>
-        <div id="combo-chip" class="combo-chip hidden">NEAR MISS ×2</div>
+        <div class="dash-mid">
+          <div id="zone-banner" class="zone-chip">MIAMI SUNSET</div>
+          <div id="rival-chip" class="rival-chip hidden">⚔ RIVAL +120m</div>
+        </div>
+        <div class="dash-right">
+          <div id="status-chip" class="status-chip hidden">SLIPSTREAM</div>
+          <div id="combo-chip" class="combo-chip hidden">NEAR MISS ×2</div>
+        </div>
       </div>
 
       <!-- Big Arcade Callout Banner (CHECKPOINT! / OVERDRIVE!) -->
@@ -95,19 +108,37 @@
       <!-- Title / Game Over Overlay -->
       <div id="overlay" class="overlay">
         <div class="overlay-card">
-          <div id="ov-kicker" class="ov-kicker">TRACEFLOW ARCADE · SLOT 13</div>
+          <div id="ov-kicker" class="ov-kicker">TRACEFLOW ARCADE · SLOT 13 · DELUXE</div>
           <h1 id="ov-title">TURBO 84</h1>
-          <p id="ov-desc">Endless 80's neon highway racer! Carve hills &amp; synthwave curves, skim traffic for <strong>Near-Miss Combos</strong>, ignite <strong>⚡ Nitro Overdrive</strong>, and beat the <strong>Checkpoint</strong> clock.</p>
+          <p id="ov-desc">OutRun-style 80's neon highway racer! Drift curves for <strong>Drift-Boosts</strong>, draft traffic for <strong>Slipstreams</strong>, launch off <strong>Jump Ramps</strong>, and duel <strong>Rival Supercars</strong>.</p>
+
+          <!-- Balanced Speed Class + 1984 Garage Selector -->
+          <div id="garage-box" class="garage-box">
+            <div class="sel-row">
+              <span class="sel-lbl">PACE</span>
+              <div id="speed-picker" class="seg-picker">
+                <button class="seg-opt" data-speed="cruise" type="button">CRUISE<small>165</small></button>
+                <button class="seg-opt active" data-speed="arcade" type="button">ARCADE<small>195</small></button>
+                <button class="seg-opt" data-speed="turbo" type="button">TURBO<small>225 · 1.35×</small></button>
+              </div>
+            </div>
+            <div class="sel-row">
+              <span class="sel-lbl">RIDE</span>
+              <div id="car-picker" class="car-picker"></div>
+            </div>
+          </div>
 
           <div class="ctrl-hints">
-            <span><b>Phone:</b> Drag anywhere or ◀ ▶ + ⚡</span>
-            <span><b>Desktop:</b> ← → / A D · ↓ Brake · Space Nitro</span>
+            <span><b>Phone:</b> Drag anywhere or ◀ ▶ · BRK+Steer = Drift · ⚡ Nitro</span>
+            <span><b>Desktop/Pad:</b> ← → / A D · ↓ Drift · Space Nitro · R Radio · V CRT</span>
           </div>
+
+          <div id="rank-badge" class="rank-badge hidden">RANK <strong>S+</strong></div>
 
           <div id="ov-stats" class="ov-stats hidden">
             <div><span>SCORE</span><strong id="stat-score">0</strong></div>
             <div><span>ZONE</span><strong id="stat-zone">1</strong></div>
-            <div><span>DIST</span><strong id="stat-dist">0.0 km</strong></div>
+            <div><span>TOP MPH</span><strong id="stat-topmph">0</strong></div>
             <div><span>NEAR MISS</span><strong id="stat-near">0</strong></div>
           </div>
 

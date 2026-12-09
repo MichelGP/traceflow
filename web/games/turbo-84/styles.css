@@ -47,6 +47,9 @@ input { -webkit-user-select: text; user-select: text; }
   color: var(--text); text-decoration: none; font-size: 15px; font-weight: 800; cursor: pointer;
 }
 .hud-btn:active { transform: scale(0.94); }
+.hud-btn.active { border-color: var(--cyan); color: var(--cyan); box-shadow: 0 0 12px rgba(34, 211, 238, 0.35); }
+.radio-btn { font-family: var(--mono); font-size: 10.5px; gap: 4px; color: #fde047; border-color: rgba(250, 204, 21, 0.4); }
+@media (max-width: 480px) { .radio-btn span { display: none; } }
 
 .hud-pill {
   display: flex; flex-direction: column; padding: 3px 8px; border-radius: 8px;
@@ -79,13 +82,49 @@ input { -webkit-user-select: text; user-select: text; }
 }
 
 .stage-wrap { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+body.crt-on .stage-wrap::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 18;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.22) 0px,
+    rgba(0, 0, 0, 0.22) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  box-shadow: inset 0 0 80px rgba(0, 0, 0, 0.52);
+}
 #t84-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 
 /* Live Dash Strip */
 .dash-strip {
   position: absolute; top: 10px; left: 12px; right: 12px;
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  pointer-events: none; z-index: 12;
+  pointer-events: none; z-index: 12; flex-wrap: wrap;
+}
+.dash-left, .dash-mid, .dash-right { display: flex; align-items: center; gap: 6px; }
+.eq-bars {
+  display: flex; align-items: flex-end; gap: 2px; height: 22px;
+  padding: 3px 6px; border-radius: 7px;
+  background: rgba(8, 4, 28, 0.74); border: 1px solid rgba(56, 189, 248, 0.3);
+}
+.eq-bars span {
+  width: 3px; height: 20%; border-radius: 2px;
+  background: linear-gradient(180deg, #f43f8e, #facc15, #22d3ee);
+  transition: height 0.05s linear;
+}
+.rival-chip {
+  font-family: var(--mono); font-size: 10px; font-weight: 900; letter-spacing: 0.08em;
+  color: #08041c; background: linear-gradient(135deg, #f43f8e, #facc15);
+  padding: 5px 9px; border-radius: 999px; box-shadow: 0 0 16px rgba(244, 63, 142, 0.55);
+}
+.status-chip {
+  font-family: var(--mono); font-size: 10px; font-weight: 900; letter-spacing: 0.08em;
+  color: #08041c; background: linear-gradient(135deg, #22d3ee, #34d399);
+  padding: 5px 9px; border-radius: 999px; box-shadow: 0 0 16px rgba(34, 211, 238, 0.55);
 }
 .nitro-wrap {
   display: flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 999px;
@@ -203,3 +242,42 @@ input { -webkit-user-select: text; user-select: text; }
   box-shadow: 0 0 24px rgba(244, 63, 142, 0.45);
 }
 .cta-btn.small { width: auto; padding: 9px 14px; font-size: 12.5px; }
+
+/* Garage & Speed Class Picker */
+.garage-box {
+  display: flex; flex-direction: column; gap: 7px; margin-bottom: 10px;
+  background: rgba(8, 4, 28, 0.78); border: 1px solid rgba(244, 114, 182, 0.28);
+  border-radius: 12px; padding: 8px 9px; text-align: left;
+}
+.sel-row { display: flex; flex-direction: column; gap: 4px; }
+.sel-lbl { font-family: var(--mono); font-size: 9px; font-weight: 800; letter-spacing: 0.14em; color: #94a3b8; }
+.seg-picker { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.seg-opt {
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  padding: 5px 4px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(18, 9, 46, 0.85); color: #cbd5e1;
+  font-family: var(--mono); font-size: 10.5px; font-weight: 900; cursor: pointer;
+}
+.seg-opt small { font-size: 8.5px; font-weight: 700; color: #94a3b8; }
+.seg-opt.active {
+  background: linear-gradient(135deg, rgba(34, 211, 238, 0.25), rgba(244, 63, 142, 0.25));
+  border-color: var(--cyan); color: #ffffff;
+}
+.seg-opt.active small { color: var(--gold); }
+
+.car-picker { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.car-opt {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 5px 2px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(18, 9, 46, 0.85); color: #cbd5e1; cursor: pointer;
+  font-family: var(--mono); font-size: 8.5px; font-weight: 800;
+}
+.car-swatch { width: 22px; height: 8px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, 0.45); }
+.car-opt.active { border-color: var(--gold); background: rgba(250, 204, 21, 0.16); color: #ffffff; }
+
+.rank-badge {
+  display: inline-block; margin-bottom: 10px; padding: 4px 14px; border-radius: 999px;
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.2), rgba(244, 63, 142, 0.25));
+  border: 1.5px solid var(--gold); font-family: var(--mono); font-size: 11px; font-weight: 900; color: #fef08a;
+}
+.rank-badge strong { font-size: 16px; color: #ffffff; margin-left: 4px; text-shadow: 0 0 12px var(--pink); }
