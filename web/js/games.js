@@ -185,9 +185,9 @@ export const DESKTOP_GAMES = [
   },
   {
     id: 'alloy-ops',
-    title: 'Alloy Ops',
-    tag: 'DESKTOP SRE · GRAFANA ALLOY & LGTM',
-    desc: 'Realistic 5-tier observability simulator: Collector Alloys → NGINX Ingress → Gateway & Ingesting Alloys → Loki · Grafana · Tempo · Mimir. Fix 413/429/502/504 drops, cardinality bombs, WAL buffers, tail sampling & retry storms.',
+    title: 'OTel & Alloy Ops',
+    tag: 'OPENTELEMETRY · ALLOY · LGTM+P',
+    desc: 'Complete 4-signal OpenTelemetry Collector, Grafana Alloy & LGTM+Pyroscope simulator: live Metrics/Logs/Traces/Profiles & cardinality sliders, Explicit vs Exponential histograms, gRPC HTTP/2 pinning, spanmetrics ordering, OTel YAML + Alloy River export & live OTLP wire probe.',
     href: '/games/alloy-ops/',
     accent: '#f97316',
     preview: 'alloyops',

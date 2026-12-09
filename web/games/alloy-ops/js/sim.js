@@ -1,11 +1,15 @@
-// Realistic Discrete-Time Grafana Alloy (Prometheus/OTel) + NGINX + LGTM Pipeline Simulation Engine.
-// Models multi-signal telemetry (Metrics, Logs, Traces), cardinality multiplication, batching vs
-// HTTP 413 payload size, NGINX keepalive/502/429/504, memory_limiter vs OOMKill restarts,
-// Gateway clustering + consistent-hash tail sampling, Ingester WAL buffering & retry storms!
+// Realistic Discrete-Time OpenTelemetry Collector / Grafana Alloy + Proxy + LGTM+P Pipeline Simulator.
+// Supports swappable pipeline topologies (5-Tier, 2-Tier OTel Ref, Gateway-Only, Direct Agent),
+// 4 OTel signals (Metrics, Logs, Traces, Profiles), combinatorial cardinality math,
+// Explicit vs Exponential histograms, OTLP/gRPC HTTP/2 L4 sticky pinning, send_batch_max_size,
+// memory_limiter ordering, Head vs Tail sampling, spanmetrics/servicegraph, OTTL PII redaction,
+// Grafana Alloy Multi-Signal WAL (Prometheus + Loki + OTLP file_storage), and NGINX X-Scope-OrgID.
 
-import { cloneConfig, DEFAULT_LGTM } from './scenarios.js';
+import { cloneConfig, cloneWorkload, cloneTopology, DEFAULT_LGTM, LAB_PRESETS, TOPOLOGY_PRESETS } from './scenarios.js';
+import { generateConfigSnippet as genCfg, generateWirePayload as genWire } from './configgen.js';
+import { parseAndApplyConfig } from './configparser.js';
 
-const HISTORY_LEN = 120; // 120 samples (~60s of sparklines at 2Hz)
+const HISTORY_LEN = 120; // 120 samples (~60s at 2Hz)
 
 export class AlloyPipelineSim {
   constructor(callbacks = {}) {
@@ -13,6 +17,8 @@ export class AlloyPipelineSim {
     this.scenario = null;
     this.cfg = cloneConfig();
     this.lgtm = { ...DEFAULT_LGTM };
+    this.labWorkload = cloneWorkload();
+    this.topology = cloneTopology();
     this.running = false;
     this.paused = false;
     this.time = 0;
@@ -32,7 +38,7 @@ export class AlloyPipelineSim {
     this.endlessWave = 1;
     this.endlessTimer = 0;
     this.endlessChaos = null;
-    this.errorBudget = 100; // Used in Endless On-Call mode (0% = paged out!)
+    this.errorBudget = 100;
     this.score = 0;
     this.greenHoldSec = 0;
 
@@ -57,23 +63,26 @@ export class AlloyPipelineSim {
       workload:  { id: 'workload',  health: 'ok', load: 0, mem: 0, queue: 0, queueCap: 1, oomTimer: 0, errCode: '', errRate: 0, rps: 0, mbSec: 0, diag: '' },
       collector: { id: 'collector', health: 'ok', load: 0, mem: 0, queue: 0, queueCap: 4000, oomTimer: 0, errCode: '', errRate: 0, rps: 0, mbSec: 0, diag: '' },
       nginx:     { id: 'nginx',     health: 'ok', load: 0, mem: 0, queue: 0, queueCap: 1, oomTimer: 0, errCode: '', errRate: 0, rps: 0, mbSec: 0, diag: '' },
-      gateway:   { id: 'gateway',   health: 'ok', load: 0, mem: 0, queue: 0, queueCap: 4000, oomTimer: 0, errCode: '', errRate: 0, rps: 0, mbSec: 0, diag: '' },
+      gateway:   { id: 'gateway',   health: 'ok', load: 0, mem: 0, queue: 0, queueCap: 4000, oomTimer: 0, errCode: '', errRate: 0, rps: 0, mbSec: 0, podLoads: [0, 0], pinned: false, spanMetricsBias: false, diag: '' },
       ingester:  { id: 'ingester',  health: 'ok', load: 0, mem: 0, queue: 0, queueCap: 15000, oomTimer: 0, errCode: '', errRate: 0, rps: 0, mbSec: 0, retryAmp: 1, retryRps: 0, diag: '' },
       mimir:     { id: 'mimir',     health: 'ok', load: 0, mem: 0, queue: 0, queueCap: 1, oomTimer: 0, errCode: '', errRate: 0, activeSeries: 0, brownout: false, diag: '' },
       loki:      { id: 'loki',      health: 'ok', load: 0, mem: 0, queue: 0, queueCap: 1, oomTimer: 0, errCode: '', errRate: 0, activeStreams: 0, brownout: false, diag: '' },
       tempo:     { id: 'tempo',     health: 'ok', load: 0, mem: 0, queue: 0, queueCap: 1, oomTimer: 0, errCode: '', errRate: 0, spansSec: 0, brownout: false, diag: '' },
+      pyroscope: { id: 'pyroscope', health: 'ok', load: 0, mem: 0, queue: 0, queueCap: 1, oomTimer: 0, errCode: '', errRate: 0, samplesSec: 0, brownout: false, diag: '' },
       grafana:   { id: 'grafana',   health: 'ok', load: 0, mem: 0, queue: 0, queueCap: 1, oomTimer: 0, errCode: '', errRate: 0, slo: 100, errVis: 100, diag: '' },
     };
   }
 
   _makeEmptyMetrics() {
     return {
-      inMetrics: 0, inLogs: 0, inTraces: 0,
-      outMetrics: 0, outLogs: 0, outTraces: 0,
-      usefulIn: 0, usefulOut: 0, usefulDropped: 0,
+      inMetrics: 0, inLogs: 0, inTraces: 0, inProfiles: 0,
+      outMetrics: 0, outLogs: 0, outTraces: 0, outProfiles: 0,
+      usefulIn: 0, usefulOut: 0, usefulDropped: 0, permDrops: 0,
       dropPct: 0, slo: 100, errVis: 100, latencyMs: 45,
-      activeSeries: 0, activeStreams: 0,
+      activeSeries: 0, baseSeriesCalc: 0, spanMetricsSeries: 0,
+      activeStreams: 0, lokiMbSec: 0,
       batchPayloadMb: 0.4, nginxRps: 0, retryRps: 0,
+      piiLeaked: false, spanMetricsBias: false, h2Pinned: false,
       cost: 0, budget: 400,
       activeEventLabel: '',
     };
@@ -83,6 +92,8 @@ export class AlloyPipelineSim {
     this.scenario = sc;
     this.cfg = cloneConfig(sc.configOverrides);
     this.lgtm = { ...DEFAULT_LGTM, ...(sc.lgtm || {}) };
+    this.labWorkload = cloneWorkload(sc.workload || {});
+    this.topology = cloneTopology(sc.topology);
     this.resetDynamic();
   }
 
@@ -116,16 +127,78 @@ export class AlloyPipelineSim {
       this.history.latency.push(40);
       this.history.slo.push(100);
     }
-    this._pushAlert('info', `${this.scenario?.code || 'LAB'}: Pipeline telemetry live — inspect red/amber nodes to fix drops.`);
+    this._pushAlert('info', `${this.scenario?.code || 'LAB'}: OpenTelemetry 4-signal pipeline live. Inspect tiers, change standards, or import your own config.`);
+  }
+
+  getActiveChain() {
+    const chain = ['workload'];
+    for (const k of ['collector', 'nginx', 'gateway', 'ingester']) {
+      if (this.topology[k]) chain.push(k);
+    }
+    return chain;
+  }
+
+  applyTopologyPreset(presetId) {
+    if (!this.scenario?.sandbox) return null;
+    const p = TOPOLOGY_PRESETS.find((t) => t.id === presetId);
+    if (!p) return null;
+    this.topology = cloneTopology(p.topology);
+    if (p.config) {
+      if (p.config.collector) Object.assign(this.cfg.collector, p.config.collector);
+      if (p.config.nginx) Object.assign(this.cfg.nginx, p.config.nginx);
+      if (p.config.gateway) Object.assign(this.cfg.gateway, p.config.gateway);
+      if (p.config.ingester) Object.assign(this.cfg.ingester, p.config.ingester);
+    }
+    this.packets = [];
+    this._pushAlert('info', `Topology switched: ${p.label} - ${p.desc}`);
+    return p;
+  }
+
+  applyLabPreset(presetId) {
+    if (!this.scenario?.sandbox) return null;
+    const preset = LAB_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return null;
+    if (preset.topology) this.topology = cloneTopology(preset.topology);
+    Object.assign(this.labWorkload, preset.workload || {});
+    if (preset.lgtm) Object.assign(this.lgtm, preset.lgtm);
+    if (preset.config) {
+      if (preset.config.collector) Object.assign(this.cfg.collector, preset.config.collector);
+      if (preset.config.nginx) Object.assign(this.cfg.nginx, preset.config.nginx);
+      if (preset.config.gateway) Object.assign(this.cfg.gateway, preset.config.gateway);
+      if (preset.config.ingester) Object.assign(this.cfg.ingester, preset.config.ingester);
+    }
+    for (const k of Object.keys(this.manualChaos)) this.manualChaos[k] = 0;
+    this._pushAlert('info', `Lab Preset Loaded: ${preset.label} - ${preset.desc}`);
+    return preset;
+  }
+
+  importConfigText(rawText) {
+    const res = parseAndApplyConfig(rawText, this);
+    if (res.ok) {
+      this._pushAlert(
+        res.warnings.length ? 'warn' : 'ok',
+        `Imported ${res.format.toUpperCase()} config (${res.applied.length} settings, ${res.warnings.length} lint warnings).`
+      );
+    }
+    return res;
   }
 
   computeCost() {
     const c = this.cfg;
+    const t = this.topology;
     let cost = 0;
-    cost += c.collector.replicas * 25 + (c.collector.walEnabled ? 15 : 0) + (c.collector.queueSize >= 12000 ? 15 : 0);
-    cost += c.nginx.workers * 18 + (c.nginx.clientMaxBodyMb >= 16 ? 8 : 0);
-    cost += c.gateway.replicas * 35 + (c.gateway.clustering ? 15 : 0) + (c.gateway.tailSampling ? 20 : 0);
-    cost += c.ingester.replicas * 35 + (c.ingester.walBuffer >= 50000 ? 25 : (c.ingester.walBuffer >= 15000 ? 12 : 0));
+    if (t.collector) {
+      cost += c.collector.replicas * 25 + (c.collector.walEnabled ? 15 : 0) + (c.collector.queueSize >= 12000 ? 15 : 0) + (c.collector.loadBalanceExporter ? 10 : 0);
+    }
+    if (t.nginx) {
+      cost += c.nginx.workers * 18 + (c.nginx.clientMaxBodyMb >= 16 ? 8 : 0);
+    }
+    if (t.gateway) {
+      cost += c.gateway.replicas * 35 + (c.gateway.clustering ? 15 : 0) + (c.gateway.tailSampling ? 20 : 0) + (c.gateway.spanMetrics ? 10 : 0) + (c.gateway.serviceGraph ? 8 : 0);
+    }
+    if (t.ingester) {
+      cost += c.ingester.replicas * 35 + (c.ingester.walBuffer >= 50000 ? 25 : (c.ingester.walBuffer >= 15000 ? 12 : 0)) + (c.ingester.lokiWal ? 5 : 0);
+    }
     return cost;
   }
 
@@ -133,16 +206,21 @@ export class AlloyPipelineSim {
     if (!this.scenario?.sandbox) return;
     if (kind === 'clear') {
       for (const k of Object.keys(this.manualChaos)) this.manualChaos[k] = 0;
-      this._pushAlert('ok', 'Sandbox chaos cleared — baseline traffic restored.');
+      this.lgtm.mimirBrownout = false;
+      this.lgtm.lokiBrownout = false;
+      this.lgtm.tempoBrownout = false;
+      this.lgtm.pyroscopeBrownout = false;
+      this.lgtm.addedLatencyMs = 0;
+      this._pushAlert('ok', 'Sandbox chaos & backend brownouts cleared.');
       return;
     }
     this.manualChaos[kind] = 16;
     const labels = {
-      spike: '⚡ Injected 3× Traffic Flash Crowd (16s)',
-      cardinality: '💣 Injected user_id / request_uuid Cardinality Bomb (16s)',
-      brownout: '🔥 Injected Mimir + Loki HTTP 503 Brownout (16s)',
-      debugFlood: '📜 Injected Production DEBUG Log Flood (16s)',
-      traceStorm: '🕸️ Injected 35k spans/s Healthcheck Trace Tsunami (16s)',
+      spike: 'Injected 3x Traffic Flash Crowd (16s)',
+      cardinality: 'Injected user.id / request.uuid Cardinality Bomb (16s)',
+      brownout: 'Injected Mimir + Loki HTTP 503 Brownout (16s)',
+      debugFlood: 'Injected Production DEBUG Log Flood (16s)',
+      traceStorm: 'Injected 35k spans/s Trace Tsunami (16s)',
     };
     this._pushAlert('warn', labels[kind] || `Chaos: ${kind}`);
   }
@@ -151,7 +229,7 @@ export class AlloyPipelineSim {
     const last = this.alerts[0];
     if (last && last.text === text && (this.time - last.t) < 4) return;
     this.alerts.unshift({ level, text, t: this.time });
-    if (this.alerts.length > 8) this.alerts.pop();
+    if (this.alerts.length > 10) this.alerts.pop();
     if (level === 'crit') this.callbacks.onAlert?.('crit');
     else if (level === 'warn') this.callbacks.onAlert?.('warn');
   }
@@ -161,7 +239,7 @@ export class AlloyPipelineSim {
     this._stepVisuals(dt);
     if (this.completed || this.failed) return;
 
-    const FIXED = 1 / 20; // 20 Hz deterministic pipeline solver
+    const FIXED = 1 / 20;
     this.simAcc = Math.min(0.25, this.simAcc + dt);
     while (this.simAcc >= FIXED) {
       this._simTick(FIXED);
@@ -170,19 +248,21 @@ export class AlloyPipelineSim {
   }
 
   _activeWorkload() {
-    const w = this.scenario.workload;
+    const w = this.labWorkload;
     let mult = 1.0;
     let cardMult = w.cardMult || 1.0;
     let logStreamMult = w.logStreamMult || 1.0;
     let traceMult = 1.0;
     let logMult = 1.0;
     let debugRatio = w.debugRatio ?? 0.15;
-    let mimirBrownout = false;
-    let lokiBrownout = false;
-    let tempoBrownout = false;
+    let errorTraceRatio = w.errorTraceRatio ?? 0.08;
+    let slowTraceRatio = w.slowTraceRatio ?? 0.05;
+    let mimirBrownout = !!this.lgtm.mimirBrownout;
+    let lokiBrownout = !!this.lgtm.lokiBrownout;
+    let tempoBrownout = !!this.lgtm.tempoBrownout;
+    let pyroscopeBrownout = !!this.lgtm.pyroscopeBrownout;
     const activeLabels = [];
 
-    // Scripted incident events
     for (const ev of (w.events || [])) {
       if (this.time >= ev.at && this.time <= ev.at + ev.dur) {
         if (ev.mult) mult *= ev.mult;
@@ -191,14 +271,15 @@ export class AlloyPipelineSim {
         if (ev.traceMult) traceMult *= ev.traceMult;
         if (ev.logMult) logMult *= ev.logMult;
         if (ev.debugRatio != null) debugRatio = ev.debugRatio;
+        if (ev.errorTraceRatio != null) errorTraceRatio = ev.errorTraceRatio;
         if (ev.mimirBrownout) mimirBrownout = true;
         if (ev.lokiBrownout) lokiBrownout = true;
         if (ev.tempoBrownout) tempoBrownout = true;
+        if (ev.pyroscopeBrownout) pyroscopeBrownout = true;
         activeLabels.push(ev.label);
       }
     }
 
-    // Endless On-Call Chaos generator
     if (this.scenario.endless) {
       const waveScale = 1 + (this.endlessWave - 1) * 0.14;
       mult *= waveScale;
@@ -216,29 +297,57 @@ export class AlloyPipelineSim {
       }
     }
 
-    // Sandbox manual chaos
-    if (this.manualChaos.spike > 0) { mult *= 2.8; activeLabels.push('3× Flash Crowd'); }
-    if (this.manualChaos.cardinality > 0) { cardMult = Math.max(cardMult, 7.0); logStreamMult = Math.max(logStreamMult, 5.5); activeLabels.push('Cardinality Bomb ×7'); }
+    if (this.manualChaos.spike > 0) { mult *= 2.8; activeLabels.push('3x Flash Crowd'); }
+    if (this.manualChaos.cardinality > 0) { cardMult = Math.max(cardMult, 7.0); logStreamMult = Math.max(logStreamMult, 5.5); activeLabels.push('Cardinality Bomb x7'); }
     if (this.manualChaos.brownout > 0) { mimirBrownout = true; lokiBrownout = true; activeLabels.push('LGTM 503 Brownout'); }
     if (this.manualChaos.debugFlood > 0) { logMult *= 3.8; debugRatio = 0.82; activeLabels.push('DEBUG Log Flood'); }
     if (this.manualChaos.traceStorm > 0) { traceMult *= 4.6; activeLabels.push('Trace Tsunami'); }
+    if (this.lgtm.mimirBrownout) activeLabels.push('Mimir 503');
+    if (this.lgtm.lokiBrownout) activeLabels.push('Loki 503');
+    if (this.lgtm.tempoBrownout) activeLabels.push('Tempo 503');
+    if (this.lgtm.pyroscopeBrownout) activeLabels.push('Pyroscope 503');
 
-    // Natural smooth traffic oscillation
-    const wave = 1 + Math.sin(this.time * 0.7) * 0.06;
-    const scrapeMult = 15 / this.cfg.collector.scrapeInterval; // 5s = 3x samples, 15s = 1x, 30s = 0.5x
+    let wave = 1.0;
+    let burstPeak = 1.0;
+    if (w.pattern === 'sine') {
+      wave = 1 + Math.sin(this.time * 0.7) * 0.08;
+    } else if (w.pattern === 'burst') {
+      const cyc = this.time % 9;
+      wave = cyc < 2.2 ? 1.55 : 0.88;
+      if (cyc < 2.2) burstPeak = 1.65;
+    } else if (w.pattern === 'flash') {
+      const cyc = this.time % 14;
+      wave = cyc < 4.5 ? 2.1 : 0.92;
+      if (cyc < 4.5) burstPeak = 2.0;
+    }
+
+    const scrapeMult = this.topology.collector ? (15 / this.cfg.collector.scrapeInterval) : 1.0;
+    const histFactor = w.histogramMode === 'explicit_15' ? 4.8 : 1.0;
+    const tempFactor = w.temporality === 'delta' ? 0.88 : 1.0;
+    const baseSeriesCalc = Math.round(w.services * w.metricsPerSvc * 25 * histFactor * tempFactor);
 
     return {
       metrics: w.baseMetrics * mult * scrapeMult * wave,
-      baseSeries: w.baseSeries,
+      baseSeries: baseSeriesCalc,
       cardMult,
       logStreamMult,
+      structuredMetadata: !!w.structuredMetadata,
+      histogramMode: w.histogramMode,
+      temporality: w.temporality,
       logs: w.baseLogs * mult * logMult * wave,
       debugRatio,
+      avgLogBytes: w.avgLogBytes || 560,
       traces: w.baseTraces * mult * traceMult * wave,
-      errorTraceRatio: w.errorTraceRatio ?? 0.08,
+      spansPerTrace: w.spansPerTrace || 12,
+      errorTraceRatio,
+      slowTraceRatio,
+      profiles: (w.baseProfiles || 0) * mult * wave,
+      piiEnabled: !!w.piiEnabled,
+      burstPeak,
       mimirBrownout,
       lokiBrownout,
       tempoBrownout,
+      pyroscopeBrownout,
       activeLabel: activeLabels.join(' · '),
     };
   }
@@ -249,7 +358,6 @@ export class AlloyPipelineSim {
       if (this.manualChaos[k] > 0) this.manualChaos[k] = Math.max(0, this.manualChaos[k] - dt);
     }
 
-    // Endless On-Call wave director
     if (this.scenario.endless) {
       this.endlessTimer += dt;
       if (this.endlessChaos && this.endlessChaos.left > 0) {
@@ -257,10 +365,10 @@ export class AlloyPipelineSim {
       } else if (this.endlessTimer >= 12) {
         this.endlessTimer = 0;
         const pool = [
-          { label: 'user_id Cardinality Bomb (×6.5)', cardMult: 6.5, logStreamMult: 5.0, left: 15 },
+          { label: 'user.id Cardinality Bomb (x6.5)', cardMult: 6.5, logStreamMult: 5.0, left: 15 },
           { label: 'Mimir + Loki 503 Brownout', mimirBrownout: true, lokiBrownout: true, left: 11 },
-          { label: 'Flash Crowd Traffic Surge (×2.2)', mult: 2.2, left: 14 },
-          { label: 'Healthcheck Trace Tsunami (×3.8)', traceMult: 3.8, left: 15 },
+          { label: 'Flash Crowd Traffic Surge (x2.2)', mult: 2.2, left: 14 },
+          { label: 'Healthcheck Trace Tsunami (x3.8)', traceMult: 3.8, left: 15 },
           { label: 'Production DEBUG Log Flood', logMult: 3.4, debugRatio: 0.82, left: 15 },
         ];
         this.endlessChaos = { ...pool[(this.endlessWave - 1) % pool.length] };
@@ -271,11 +379,11 @@ export class AlloyPipelineSim {
 
     const w = this._activeWorkload();
     const cfg = this.cfg;
+    const topo = this.topology;
     const nd = this.nodes;
     const cost = this.computeCost();
     const overBudget = !this.scenario.sandbox && cost > this.scenario.budget;
 
-    // Reset per-tick error codes
     for (const key of Object.keys(nd)) {
       nd[key].errCode = '';
       nd[key].errRate = 0;
@@ -283,477 +391,639 @@ export class AlloyPipelineSim {
     }
 
     // =========================================================================
-    // TIER 1: WORKLOADS
+    // TIER 0: WORKLOAD PRODUCERS (4 OTel Signals)
     // =========================================================================
     const rawUsefulLogs = w.logs * (1 - w.debugRatio);
     const rawDebugLogs = w.logs * w.debugRatio;
     const rawErrorTraces = w.traces * w.errorTraceRatio;
-    const rawOkTraces = w.traces * (1 - w.errorTraceRatio);
-    // Note: Useful baseline for SLO counts actual useful signals (excludes noisy DEBUG logs;
-    // metrics freshness adjusts if scrapeInterval=60s)
-    const rawUsefulTotal = w.metrics + rawUsefulLogs + w.traces;
+    const rawSlowTraces = w.traces * Math.min(0.35, w.slowTraceRatio);
+    const rawOkTraces = Math.max(0, w.traces - rawErrorTraces - rawSlowTraces);
+    const rawProfiles = w.profiles;
+    const rawUsefulTotal = w.metrics + rawUsefulLogs + w.traces + rawProfiles;
 
-    nd.workload.load = Math.min(1, (w.metrics + w.logs + w.traces) / 80000);
-    nd.workload.rps = Math.round(w.metrics + w.logs + w.traces);
-    nd.workload.diag = w.activeLabel || 'Normal K8s + OTLP workload emission';
+    nd.workload.load = Math.min(1, (w.metrics + w.logs + w.traces + rawProfiles) / 95000);
+    nd.workload.rps = Math.round(w.metrics + w.logs + w.traces + rawProfiles);
+    nd.workload.diag = w.activeLabel || `Emitting 4 OTel signals (${w.histogramMode === 'explicit_15' ? 'Explicit 15-bucket' : 'Exponential'} hist, ${w.temporality})`;
 
     // =========================================================================
-    // TIER 2: COLLECTOR ALLOYS (alloy-collector)
+    // TIER 1: EDGE COLLECTOR (optional - bypassable in Lab!)
     // =========================================================================
     const col = cfg.collector;
-    if (nd.collector.oomTimer > 0) nd.collector.oomTimer = Math.max(0, nd.collector.oomTimer - dt);
-
-    // Edge filtering drops noisy debug logs and high-cardinality labels BEFORE RAM & NGINX!
-    const colCardMult = col.dropHighCard ? 1.0 : w.cardMult;
-    const colLogStreamMult = col.dropHighCard ? 1.0 : w.logStreamMult;
-    const colDebugLogs = col.dropDebugLogs ? rawDebugLogs * 0.03 : rawDebugLogs;
-    const colMetrics = w.metrics * (col.dropHighCard ? 0.92 : 1.0);
-    const colLogs = rawUsefulLogs + colDebugLogs;
-    const colTraces = w.traces;
-    const colInTotal = colMetrics + colLogs + colTraces;
-
-    // Collector capacity, RAM & OOMKill physics
-    const compCpuPenalty = col.compression === 'gzip' ? 1.12 : (col.compression === 'zstd' ? 1.08 : 1.0);
-    const colCapItems = col.replicas * 26000 / compCpuPenalty;
-    nd.collector.queueCap = col.walEnabled ? col.queueSize * 12 : col.queueSize * 2;
-
-    // Cardinality + queue inflates RAM usage!
-    const colCardMem = Math.max(0, (colCardMult - 1) * 0.14) / Math.max(1, col.replicas * 0.5);
-    const colQueueMem = col.walEnabled ? (nd.collector.queue / nd.collector.queueCap) * 0.25 : (nd.collector.queue / nd.collector.queueCap) * 0.75;
-    const colTargetMem = Math.min(1.45, (colInTotal / Math.max(1, colCapItems)) * 0.68 + colCardMem + colQueueMem);
-    nd.collector.mem += (colTargetMem - nd.collector.mem) * Math.min(1, dt * 4);
-    nd.collector.load = Math.min(1.3, colInTotal / Math.max(1, colCapItems));
-
+    let colCardMult = w.cardMult;
+    let colLogStreamMult = w.logStreamMult;
     let colDroppedUseful = 0;
-    let colOutTotal = 0;
+    let m1 = w.metrics;
+    let l1Useful = rawUsefulLogs;
+    let l1Debug = rawDebugLogs;
+    let t1Err = rawErrorTraces;
+    let t1Slow = rawSlowTraces;
+    let t1Ok = rawOkTraces;
+    let p1 = rawProfiles;
 
-    if (nd.collector.oomTimer > 0) {
-      // Pod restarting after OOMKill!
-      nd.collector.errCode = 'OOMKILL';
-      nd.collector.diag = 'Pod OOMKilled! Enable memory_limiter or scale Collector replicas / drop high-card labels.';
-      colDroppedUseful = colMetrics + rawUsefulLogs + colTraces;
-      nd.collector.errRate = colDroppedUseful;
-    } else if (!col.memoryLimiter && nd.collector.mem > 1.06) {
-      nd.collector.oomTimer = 4.2;
+    if (!topo.collector) {
+      nd.collector.load = 0;
+      nd.collector.mem = 0;
       nd.collector.queue = 0;
-      nd.collector.errCode = 'OOMKILL';
-      this._pushAlert('crit', 'alloy-collector OOMKilled! RAM hit 100% without memory_limiter.');
-      this._spawnDropSparks('collector', 14);
-      colDroppedUseful = colMetrics + rawUsefulLogs + colTraces;
-      nd.collector.errRate = colDroppedUseful;
+      nd.collector.diag = 'Edge Collector BYPASSED - workloads emit directly downstream.';
     } else {
-      // Queue + backpressure handling
-      const maxFlush = colCapItems * (col.memoryLimiter && nd.collector.mem > 0.9 ? 0.85 : 1.08);
-      const demand = colInTotal * dt + nd.collector.queue;
-      const sendNow = Math.min(demand, maxFlush * dt);
-      let remain = demand - sendNow;
-      if (remain > nd.collector.queueCap) {
-        const overflow = (remain - nd.collector.queueCap) / dt;
-        remain = nd.collector.queueCap;
-        const usefulFrac = (colMetrics + rawUsefulLogs + colTraces) / Math.max(1, colInTotal);
-        colDroppedUseful += overflow * usefulFrac;
-        nd.collector.errCode = col.memoryLimiter ? 'MEM_LIM' : 'Q_FULL';
-        nd.collector.errRate += overflow;
-        nd.collector.diag = col.memoryLimiter
-          ? 'memory_limiter refusing overflow — scale Collectors, enable WAL, or filter DEBUG/cardinality!'
-          : 'Collector queue full — increase queue/WAL or scale replicas!';
+      if (nd.collector.oomTimer > 0) nd.collector.oomTimer = Math.max(0, nd.collector.oomTimer - dt);
+
+      colCardMult = col.dropHighCard ? 1.0 : w.cardMult;
+      colLogStreamMult = col.dropHighCard ? 1.0 : w.logStreamMult;
+      const colDebugLogs = col.dropDebugLogs ? rawDebugLogs * 0.03 : rawDebugLogs;
+      const colMetrics = w.metrics * (col.dropHighCard ? 0.92 : 1.0);
+      const colLogs = rawUsefulLogs + colDebugLogs;
+
+      const headFrac = col.headSamplePct / 100;
+      const colErrTraces = rawErrorTraces * headFrac;
+      const colSlowTraces = rawSlowTraces * headFrac;
+      const colOkTraces = rawOkTraces * headFrac;
+      const colHeadDroppedErr = (rawErrorTraces + rawSlowTraces) * (1 - headFrac);
+      const colProfiles = col.profilesEnabled ? rawProfiles : 0;
+      const colInTotal = colMetrics + colLogs + colErrTraces + colSlowTraces + colOkTraces + colProfiles;
+
+      const compCpuPenalty = col.compression === 'gzip' ? 1.12 : (col.compression === 'zstd' ? 1.08 : (col.compression === 'snappy' ? 1.04 : 1.0));
+      const procOverhead = (col.k8sAttributes ? 1.04 : 1.0) * (col.redactPii ? 1.05 : 1.0);
+      const colCapItems = col.replicas * 28000 / (compCpuPenalty * procOverhead);
+      nd.collector.queueCap = col.walEnabled ? col.queueSize * 12 : col.queueSize * 2;
+
+      // Misordered memory_limiter (placed AFTER batch) lets burst RAM overshoot!
+      const misorderBurst = (col.memoryLimiter && !col.memLimiterFirst) ? 0.28 : 0;
+      const colCardMem = Math.max(0, (colCardMult - 1) * 0.14) / Math.max(1, col.replicas * 0.5);
+      const colQueueMem = col.walEnabled ? (nd.collector.queue / nd.collector.queueCap) * 0.25 : (nd.collector.queue / nd.collector.queueCap) * 0.75;
+      const colTargetMem = Math.min(1.45, (colInTotal / Math.max(1, colCapItems)) * 0.66 + colCardMem + colQueueMem + misorderBurst);
+      nd.collector.mem += (colTargetMem - nd.collector.mem) * Math.min(1, dt * 4);
+      nd.collector.load = Math.min(1.3, colInTotal / Math.max(1, colCapItems));
+
+      colDroppedUseful = colHeadDroppedErr;
+      let colOutTotal = 0;
+
+      if (nd.collector.oomTimer > 0) {
+        nd.collector.errCode = 'OOMKILL';
+        nd.collector.diag = 'Collector OOMKilled! Enable memory_limiter (1st processor), scale replicas, or scrub cardinality.';
+        colDroppedUseful = colMetrics + rawUsefulLogs + rawErrorTraces + rawSlowTraces + rawOkTraces + colProfiles;
+        nd.collector.errRate = colDroppedUseful;
+      } else if ((!col.memoryLimiter || !col.memLimiterFirst) && nd.collector.mem > 1.06) {
+        nd.collector.oomTimer = 4.2;
+        nd.collector.queue = 0;
+        nd.collector.errCode = 'OOMKILL';
+        this._pushAlert('crit', !col.memoryLimiter
+          ? 'otel-collector OOMKilled! RAM hit 100% without memory_limiter.'
+          : 'otel-collector OOMKilled! memory_limiter was misordered after batch!');
+        this._spawnDropSparks('collector', 14);
+        colDroppedUseful = colMetrics + rawUsefulLogs + rawErrorTraces + rawSlowTraces + rawOkTraces + colProfiles;
+        nd.collector.errRate = colDroppedUseful;
+      } else {
+        const maxFlush = colCapItems * (col.memoryLimiter && nd.collector.mem > 0.9 ? 0.85 : 1.08);
+        const demand = colInTotal * dt + nd.collector.queue;
+        const sendNow = Math.min(demand, maxFlush * dt);
+        let remain = demand - sendNow;
+        if (remain > nd.collector.queueCap) {
+          const overflow = (remain - nd.collector.queueCap) / dt;
+          remain = nd.collector.queueCap;
+          const usefulFrac = (colMetrics + rawUsefulLogs + colErrTraces + colSlowTraces + colOkTraces + colProfiles) / Math.max(1, colInTotal);
+          colDroppedUseful += overflow * usefulFrac;
+          nd.collector.errCode = col.memoryLimiter ? 'MEM_LIM' : 'Q_FULL';
+          nd.collector.errRate += overflow;
+          nd.collector.diag = col.memoryLimiter
+            ? 'memory_limiter refusing overflow - scale Collectors, enable file_storage WAL, or filter DEBUG/cardinality.'
+            : 'Collector sending_queue full - increase queue/WAL or scale replicas.';
+        }
+        nd.collector.queue = remain;
+        colOutTotal = sendNow / dt;
       }
-      nd.collector.queue = remain;
-      colOutTotal = sendNow / dt;
+
+      if (col.memoryLimiter && !col.memLimiterFirst && !nd.collector.errCode) {
+        nd.collector.errCode = 'MEM_ORD';
+        nd.collector.diag = 'memory_limiter is misordered AFTER batch! Move memory_limiter FIRST in service.pipelines.processors.';
+      } else if (col.headSamplePct < 100 && !nd.collector.diag) {
+        nd.collector.diag = `Head Sampling (${col.headSamplePct}%) drops ${100 - col.headSamplePct}% of ERROR traces at edge! Use 100% + Gateway Tail Sampling.`;
+      }
+
+      const colOutScale = colOutTotal / Math.max(1, colInTotal);
+      m1 = colMetrics * colOutScale;
+      l1Useful = rawUsefulLogs * colOutScale;
+      l1Debug = colDebugLogs * colOutScale;
+      t1Err = colErrTraces * colOutScale;
+      t1Slow = colSlowTraces * colOutScale;
+      t1Ok = colOkTraces * colOutScale;
+      p1 = colProfiles * colOutScale;
     }
 
-    const colOutScale = colOutTotal / Math.max(1, colInTotal);
-    let m1 = colMetrics * colOutScale;
-    let l1Useful = rawUsefulLogs * colOutScale;
-    let l1Debug = colDebugLogs * colOutScale;
-    let t1Err = rawErrorTraces * colOutScale;
-    let t1Ok = rawOkTraces * colOutScale;
-
     // =========================================================================
-    // TIER 3: NGINX FRONT PROXY (Client Max Body 413, Keepalive 502, Rate Limit 429, Timeout 504)
+    // TIER 2: NGINX PROXY / LB (optional - bypassable in Lab!)
     // =========================================================================
     const ngx = cfg.nginx;
-    const totalToNginx = m1 + l1Useful + l1Debug + t1Err + t1Ok;
-    // Avg uncompressed bytes per telemetry item (~320B metrics, ~580B logs, ~720B traces, inflated by high card)
+    const isGrpc = col.protocol === 'otlp_grpc';
+    const totalToNginx = m1 + l1Useful + l1Debug + t1Err + t1Slow + t1Ok + p1;
     const cardByteMult = 1 + (colCardMult - 1) * 0.22;
     const rawBytesPerItem = (
       m1 * 280 * cardByteMult +
-      (l1Useful + l1Debug) * 560 +
-      (t1Err + t1Ok) * 680
+      (l1Useful + l1Debug) * w.avgLogBytes +
+      (t1Err + t1Slow + t1Ok) * 680 +
+      p1 * 480
     ) / Math.max(1, totalToNginx);
+    const compRatio = topo.collector
+      ? (col.compression === 'zstd' ? 0.24 : (col.compression === 'gzip' ? 0.36 : (col.compression === 'snappy' ? 0.52 : 1.0)))
+      : 1.0;
 
-    const compRatio = col.compression === 'zstd' ? 0.24 : (col.compression === 'gzip' ? 0.36 : 1.0);
-    // Effective batch items depends on batchSize and timeout
-    const effBatchItems = Math.max(40, Math.min(col.batchSize, (totalToNginx / Math.max(1, col.replicas)) * (col.batchTimeoutMs / 1000) * 1.4));
+    const rawBatchItems = topo.collector
+      ? Math.max(40, Math.min(col.batchSize * (col.batchMaxSize === 0 ? Math.max(1.25, w.burstPeak) : 1.0), (totalToNginx / Math.max(1, col.replicas)) * (col.batchTimeoutMs / 1000) * 1.45))
+      : Math.max(40, Math.min(2048, totalToNginx * 0.08));
+    const effBatchItems = (topo.collector && col.batchMaxSize > 0) ? Math.min(rawBatchItems, col.batchMaxSize) : rawBatchItems;
     const batchPayloadMb = (effBatchItems * rawBytesPerItem * compRatio) / (1024 * 1024);
     const incomingRps = totalToNginx / Math.max(1, effBatchItems);
     const mbSecToNginx = (totalToNginx * rawBytesPerItem * compRatio) / (1024 * 1024);
 
-    nd.nginx.rps = Math.round(incomingRps);
-    nd.nginx.mbSec = mbSecToNginx;
-
-    // Keepalive dramatically raises NGINX upstream RPS capacity
-    const keepaliveMult = ngx.keepalive ? 1.0 : 0.38;
-    const ngxCapRps = ngx.workers * 240 * keepaliveMult;
-    const ngxCapMbSec = ngx.workers * 42;
-    nd.nginx.load = Math.min(1.4, Math.max(incomingRps / Math.max(1, ngxCapRps), mbSecToNginx / Math.max(1, ngxCapMbSec)));
-
     let ngxPassFrac = 1.0;
-    const ngxErrors = [];
+    let permDrops = 0;
+    let ngxDroppedUseful = 0;
+    let h2Pinned = false;
 
-    // 1. Check HTTP 413 Payload Too Large!
-    if (batchPayloadMb > ngx.clientMaxBodyMb && totalToNginx > 100) {
-      const overFrac = Math.min(0.92, 0.45 + (batchPayloadMb - ngx.clientMaxBodyMb) / Math.max(0.5, ngx.clientMaxBodyMb) * 0.45);
-      ngxPassFrac *= (1 - overFrac);
-      ngxErrors.push('413');
-      nd.nginx.diag = `HTTP 413: Batch is ${batchPayloadMb.toFixed(2)} MB > client_max_body_size ${ngx.clientMaxBodyMb} MB! Raise body limit, enable zstd, or lower Collector batch_size.`;
-      this._pushAlert('crit', `NGINX 413 Payload Too Large (${batchPayloadMb.toFixed(1)}MB > ${ngx.clientMaxBodyMb}MB)!`);
-    }
+    if (!topo.nginx) {
+      nd.nginx.load = 0;
+      nd.nginx.rps = 0;
+      nd.nginx.mbSec = 0;
+      nd.nginx.diag = 'Proxy tier BYPASSED - Collectors connect directly to Gateway/Backends.';
+      // Even without NGINX, gRPC without loadbalancing exporter & clustering can still pin if using single K8s ClusterIP!
+      h2Pinned = isGrpc && topo.gateway && cfg.gateway.replicas > 1 && !(topo.collector && col.loadBalanceExporter) && !cfg.gateway.clustering;
+    } else {
+      nd.nginx.rps = Math.round(incomingRps);
+      nd.nginx.mbSec = mbSecToNginx;
+      const keepaliveMult = isGrpc ? 1.15 : (ngx.keepalive ? 1.0 : 0.38);
+      const ngxCapRps = ngx.workers * 240 * keepaliveMult;
+      const ngxCapMbSec = ngx.workers * 44;
+      nd.nginx.load = Math.min(1.4, Math.max(incomingRps / Math.max(1, ngxCapRps), mbSecToNginx / Math.max(1, ngxCapMbSec)));
 
-    // 2. Check HTTP 429 Rate Limit (limit_req)
-    if (ngx.rateLimitRps > 0 && incomingRps > (ngx.rateLimitRps + ngx.burst * 0.25)) {
-      const cap = ngx.rateLimitRps + ngx.burst * 0.25;
-      const keep = Math.max(0.15, cap / incomingRps);
-      ngxPassFrac *= keep;
-      ngxErrors.push('429');
-      if (!nd.nginx.diag) nd.nginx.diag = `HTTP 429: Incoming ${Math.round(incomingRps)} RPS exceeds limit_req (${ngx.rateLimitRps} r/s)! Raise limit_req or increase batch_size.`;
-    }
+      const ngxErrors = [];
+      const activeBodyLimitMb = isGrpc ? ngx.grpcMaxRecvMb : ngx.clientMaxBodyMb;
+      if (batchPayloadMb > activeBodyLimitMb && totalToNginx > 100) {
+        const overFrac = Math.min(0.92, 0.45 + (batchPayloadMb - activeBodyLimitMb) / Math.max(0.5, activeBodyLimitMb) * 0.45);
+        ngxPassFrac *= (1 - overFrac);
+        permDrops += totalToNginx * overFrac;
+        if (isGrpc) {
+          ngxErrors.push('gRPC 8');
+          nd.nginx.diag = `gRPC RESOURCE_EXHAUSTED (permanent drop): Batch ${batchPayloadMb.toFixed(2)} MiB > max_recv_msg_size_mib (${activeBodyLimitMb} MiB)! Enable zstd, cap send_batch_max_size, or raise limit.`;
+          this._pushAlert('crit', `gRPC RESOURCE_EXHAUSTED (${batchPayloadMb.toFixed(1)}MiB > ${activeBodyLimitMb}MiB) - non-retryable!`);
+        } else {
+          ngxErrors.push('413');
+          nd.nginx.diag = `HTTP 413 (permanent drop): Batch ${batchPayloadMb.toFixed(2)} MB > client_max_body_size ${activeBodyLimitMb} MB! Raise body limit, enable zstd, or cap send_batch_max_size.`;
+          this._pushAlert('crit', `NGINX 413 Payload Too Large (${batchPayloadMb.toFixed(1)}MB > ${activeBodyLimitMb}MB) - non-retryable!`);
+        }
+      }
 
-    // 3. Check HTTP 502 Bad Gateway (worker/keepalive connection exhaustion!)
-    if (incomingRps > ngxCapRps || mbSecToNginx > ngxCapMbSec) {
-      const keep = Math.min(ngxCapRps / Math.max(1, incomingRps), ngxCapMbSec / Math.max(1, mbSecToNginx));
-      ngxPassFrac *= Math.max(0.2, keep);
-      ngxErrors.push('502');
-      if (!nd.nginx.diag) {
-        nd.nginx.diag = !ngx.keepalive
-          ? `HTTP 502: Upstream keepalive OFF! Port exhaustion at ${Math.round(incomingRps)} RPS — enable keepalive or scale NGINX workers.`
-          : `HTTP 502: NGINX worker saturation (${Math.round(incomingRps)} RPS) — add NGINX workers or increase Collector batch_size.`;
+      if (ngx.proxyMode === 'l7' && ngx.rateLimitRps > 0 && incomingRps > (ngx.rateLimitRps + ngx.burst * 0.25)) {
+        const cap = ngx.rateLimitRps + ngx.burst * 0.25;
+        ngxPassFrac *= Math.max(0.15, cap / incomingRps);
+        ngxErrors.push('429');
+        if (!nd.nginx.diag) nd.nginx.diag = `HTTP 429: Incoming ${Math.round(incomingRps)} RPS exceeds limit_req (${ngx.rateLimitRps} r/s)!`;
+      }
+
+      if (incomingRps > ngxCapRps || mbSecToNginx > ngxCapMbSec) {
+        const keep = Math.min(ngxCapRps / Math.max(1, incomingRps), ngxCapMbSec / Math.max(1, mbSecToNginx));
+        ngxPassFrac *= Math.max(0.2, keep);
+        ngxErrors.push('502');
+        if (!nd.nginx.diag) {
+          nd.nginx.diag = (!ngx.keepalive && !isGrpc)
+            ? `HTTP 502: Upstream keepalive OFF! Port exhaustion at ${Math.round(incomingRps)} RPS - enable keepalive or scale workers.`
+            : `HTTP 502: Proxy worker saturation (${Math.round(incomingRps)} RPS) - add workers or increase batch_size.`;
+        }
+      }
+
+      const downstreamSlowSec = (topo.gateway ? (nd.gateway.queue / Math.max(1, nd.gateway.queueCap)) * 8 : 0) +
+        (topo.ingester ? (nd.ingester.queue / Math.max(1, nd.ingester.queueCap)) * 12 : 0) +
+        (topo.ingester && nd.ingester.retryAmp > 1.3 ? (nd.ingester.retryAmp - 1) * 5.5 : 0) +
+        (this.lgtm.addedLatencyMs / 1000);
+      if (downstreamSlowSec > ngx.proxyReadTimeoutS * 0.85 && totalToNginx > 100) {
+        const timeoutDrop = Math.min(0.65, (downstreamSlowSec - ngx.proxyReadTimeoutS * 0.85) / 10);
+        ngxPassFrac *= (1 - timeoutDrop);
+        ngxErrors.push('504');
+        if (!nd.nginx.diag) nd.nginx.diag = `HTTP 504: Downstream latency (${downstreamSlowSec.toFixed(1)}s) hit proxy_read_timeout (${ngx.proxyReadTimeoutS}s)!`;
+      }
+
+      h2Pinned = isGrpc && ngx.proxyMode === 'l4_tcp' && !(topo.collector && col.loadBalanceExporter) && topo.gateway && cfg.gateway.replicas > 1;
+      if (ngx.tenantHostHeader && ngx.proxyMode === 'l4_tcp' && !ngxErrors.length) {
+        ngxErrors.push('L4_ORG');
+        nd.nginx.diag = 'X-Scope-OrgID from $host requires L7 HTTP/gRPC proxy mode (L4 TCP cannot inspect Host headers).';
+      } else if (h2Pinned && !nd.nginx.diag) {
+        nd.nginx.diag = 'L4 TCP proxy is pinning HTTP/2 OTLP/gRPC streams to Gateway Pod 0! Switch to L7 gRPC or enable Collector loadbalancing exporter.';
+      }
+
+      ngxDroppedUseful = (m1 + l1Useful + t1Err + t1Slow + t1Ok + p1) * (1 - ngxPassFrac);
+      if (ngxErrors.length) {
+        nd.nginx.errCode = ngxErrors[0];
+        nd.nginx.errRate = totalToNginx * (1 - ngxPassFrac);
+        if (Math.random() < 0.35) this._spawnDropSparks('nginx', 4);
       }
     }
 
-    // 4. Check HTTP 504 Gateway Timeout (if downstream Gateway/Ingester latency exceeds proxy_read_timeout!)
-    const downstreamSlowSec = (nd.gateway.queue / Math.max(1, nd.gateway.queueCap)) * 8 +
-      (nd.ingester.queue / Math.max(1, nd.ingester.queueCap)) * 12 +
-      (nd.ingester.retryAmp > 1.3 ? (nd.ingester.retryAmp - 1) * 5.5 : 0);
-    if (downstreamSlowSec > ngx.proxyReadTimeoutS * 0.85 && totalToNginx > 100) {
-      const timeoutDrop = Math.min(0.65, (downstreamSlowSec - ngx.proxyReadTimeoutS * 0.85) / 10);
-      ngxPassFrac *= (1 - timeoutDrop);
-      ngxErrors.push('504');
-      if (!nd.nginx.diag) nd.nginx.diag = `HTTP 504: Downstream latency (${downstreamSlowSec.toFixed(1)}s) hit proxy_read_timeout (${ngx.proxyReadTimeoutS}s)! Raise timeout & fix downstream backlog.`;
-    }
-
-    const ngxDroppedUseful = (m1 + l1Useful + t1Err + t1Ok) * (1 - ngxPassFrac);
-    if (ngxErrors.length) {
-      nd.nginx.errCode = ngxErrors[0];
-      nd.nginx.errRate = totalToNginx * (1 - ngxPassFrac);
-      if (Math.random() < 0.35) this._spawnDropSparks('nginx', 4);
-    }
-
-    let m2 = m1 * ngxPassFrac;
-    let l2Useful = l1Useful * ngxPassFrac;
-    let l2Debug = l1Debug * ngxPassFrac;
-    let t2Err = t1Err * ngxPassFrac;
-    let t2Ok = t1Ok * ngxPassFrac;
+    const m2 = m1 * ngxPassFrac;
+    const l2Useful = l1Useful * ngxPassFrac;
+    const l2Debug = l1Debug * ngxPassFrac;
+    const t2Err = t1Err * ngxPassFrac;
+    const t2Slow = t1Slow * ngxPassFrac;
+    const t2Ok = t1Ok * ngxPassFrac;
+    const p2 = p1 * ngxPassFrac;
 
     // =========================================================================
-    // TIER 4A: GATEWAY ALLOYS (alloy-gateway — Clustering, Relabel, Tail Sampling)
+    // TIER 3: GATEWAY COLLECTOR POOL (optional - bypassable in Lab!)
     // =========================================================================
     const gw = cfg.gateway;
-    if (nd.gateway.oomTimer > 0) nd.gateway.oomTimer = Math.max(0, nd.gateway.oomTimer - dt);
+    let gwCardMult = colCardMult;
+    let gwLogStreamMult = colLogStreamMult;
+    let spanMetricsBias = false;
+    let gwDroppedUseful = 0;
+    let m3 = m2;
+    let l3Useful = l2Useful;
+    let l3Debug = l2Debug;
+    let t3Err = t2Err;
+    let t3Slow = t2Slow;
+    let t3Ok = t2Ok;
+    let p3 = p2;
 
-    // Hot-spot penalty if NGINX uses round_robin & Gateway isn't clustered
-    const imbalanceMult = (ngx.lbAlgo === 'round_robin' && !gw.clustering && gw.replicas > 1) ? 1.35 : 1.0;
-
-    // Gateway filtering & Tail Sampling!
-    const gwCardMult = (col.dropHighCard || gw.dropHighCard) ? 1.0 : w.cardMult;
-    const gwLogStreamMult = (col.dropHighCard || gw.dropHighCard) ? 1.0 : w.logStreamMult;
-    const gwDebugLogs = gw.dropDebugLogs ? l2Debug * 0.03 : l2Debug;
-    const gwMetrics = m2 * (gw.dropHighCard && !col.dropHighCard ? 0.92 : 1.0);
-    const gwLogs = l2Useful + gwDebugLogs;
-
-    // Tail sampling keeps 100% of error traces IF trace-ID affinity is active (clustering OR consistent_hash);
-    // without affinity, split spans lose ~22% of error traces!
-    let gwErrTraces = t2Err;
-    let gwOkTraces = t2Ok;
-    let splitTracePenalty = 0;
-    if (gw.tailSampling) {
-      const hasAffinity = gw.clustering || ngx.lbAlgo === 'consistent_hash';
-      if (!hasAffinity && gw.replicas > 1) {
-        splitTracePenalty = 0.24;
-        gwErrTraces = t2Err * (1 - splitTracePenalty);
-        nd.gateway.diag = 'Tail Sampling split across pods! Enable Gateway Clustering or NGINX consistent_hash for 100% error trace assembly.';
-      }
-      gwOkTraces = t2Ok * (gw.samplePct / 100);
-    }
-    const gwInTotal = m2 + l2Useful + l2Debug + t2Err + t2Ok;
-    const gwPostFilterTotal = gwMetrics + gwLogs + gwErrTraces + gwOkTraces;
-
-    // Gateway capacity & RAM
-    const tailCpuCost = gw.tailSampling ? 1.2 : 1.0;
-    const gwCapItems = (gw.replicas * 25000) / (imbalanceMult * tailCpuCost);
-    nd.gateway.queueCap = gw.replicas * 3000;
-    const gwCardMem = Math.max(0, (gwCardMult - 1) * 0.16) / Math.max(1, gw.replicas * 0.6);
-    const gwTailMem = gw.tailSampling ? 0.14 : 0;
-    const gwTargetMem = Math.min(1.5, (gwInTotal / Math.max(1, gwCapItems)) * 0.72 + gwCardMem + gwTailMem + (nd.gateway.queue / nd.gateway.queueCap) * 0.45);
-    nd.gateway.mem += (gwTargetMem - nd.gateway.mem) * Math.min(1, dt * 4);
-    nd.gateway.load = Math.min(1.4, gwInTotal / Math.max(1, gwCapItems));
-
-    let gwDroppedUseful = t2Err * splitTracePenalty;
-    let gwOutScale = 1.0;
-
-    if (nd.gateway.oomTimer > 0) {
-      nd.gateway.errCode = 'OOMKILL';
-      nd.gateway.diag = 'Gateway OOMKilled! Enable memory_limiter, add replicas, or scrub cardinality!';
-      gwDroppedUseful += gwMetrics + l2Useful + gwErrTraces + gwOkTraces;
-      nd.gateway.errRate = gwInTotal;
-      gwOutScale = 0;
-    } else if (!gw.memoryLimiter && nd.gateway.mem > 1.04) {
-      nd.gateway.oomTimer = 4.5;
+    if (!topo.gateway) {
+      nd.gateway.load = 0;
+      nd.gateway.mem = 0;
       nd.gateway.queue = 0;
-      nd.gateway.errCode = 'OOMKILL';
-      this._pushAlert('crit', 'alloy-gateway OOMKilled! Enable memory_limiter & scale Gateway pods.');
-      this._spawnDropSparks('gateway', 16);
-      gwDroppedUseful += gwMetrics + l2Useful + gwErrTraces + gwOkTraces;
-      nd.gateway.errRate = gwInTotal;
-      gwOutScale = 0;
+      nd.gateway.podLoads = [];
+      nd.gateway.pinned = false;
+      nd.gateway.spanMetricsBias = false;
+      nd.gateway.diag = 'Gateway Pool BYPASSED - no centralized Tail Sampling or spanmetrics.';
     } else {
-      const demand = gwPostFilterTotal * dt + nd.gateway.queue;
-      const flush = Math.min(demand, gwCapItems * 1.08 * dt);
-      let rem = demand - flush;
-      if (rem > nd.gateway.queueCap) {
-        const ovf = (rem - nd.gateway.queueCap) / dt;
-        rem = nd.gateway.queueCap;
-        const uFrac = (gwMetrics + l2Useful + gwErrTraces + gwOkTraces) / Math.max(1, gwPostFilterTotal);
-        gwDroppedUseful += ovf * uFrac;
-        nd.gateway.errCode = gw.memoryLimiter ? 'MEM_LIM' : 'Q_FULL';
-        nd.gateway.errRate += ovf;
-        if (!nd.gateway.diag) nd.gateway.diag = 'Gateway saturated — scale Gateway replicas, enable clustering, or filter noise earlier!';
-        if (Math.random() < 0.35) this._spawnDropSparks('gateway', 4);
-      }
-      nd.gateway.queue = rem;
-      gwOutScale = (flush / dt) / Math.max(1, gwPostFilterTotal);
-    }
+      if (nd.gateway.oomTimer > 0) nd.gateway.oomTimer = Math.max(0, nd.gateway.oomTimer - dt);
 
-    let m3 = gwMetrics * gwOutScale;
-    let l3Useful = l2Useful * gwOutScale;
-    let l3Debug = gwDebugLogs * gwOutScale;
-    let t3Err = gwErrTraces * gwOutScale;
-    let t3Ok = gwOkTraces * gwOutScale;
+      const imbalanceMult = h2Pinned
+        ? Math.min(gw.replicas * 0.82, 3.1)
+        : ((topo.nginx && ngx.lbAlgo === 'round_robin' && !gw.clustering && !(topo.collector && col.loadBalanceExporter) && gw.replicas > 1) ? 1.32 : 1.0);
+
+      gwCardMult = ((topo.collector && col.dropHighCard) || gw.dropHighCard) ? 1.0 : w.cardMult;
+      gwLogStreamMult = ((topo.collector && col.dropHighCard) || gw.dropHighCard) ? 1.0 : w.logStreamMult;
+      const gwDebugLogs = gw.dropDebugLogs ? l2Debug * 0.03 : l2Debug;
+      const gwLogs = l2Useful + gwDebugLogs;
+
+      spanMetricsBias = gw.spanMetrics && gw.tailSampling && gw.samplePct < 100 && gw.spanMetricsOrder === 'after_tail';
+      const derivedRedRate = gw.spanMetrics ? (t2Err + t2Slow + t2Ok) * 0.08 : 0;
+      const gwMetrics = m2 * (gw.dropHighCard && !(topo.collector && col.dropHighCard) ? 0.92 : 1.0) + derivedRedRate;
+
+      let gwErrTraces = t2Err;
+      let gwSlowTraces = t2Slow;
+      let gwOkTraces = t2Ok;
+      let splitTracePenalty = 0;
+      if (gw.tailSampling) {
+        const hasAffinity = gw.clustering || (topo.collector && col.loadBalanceExporter) || (topo.nginx && ngx.proxyMode === 'l7' && ngx.lbAlgo === 'consistent_hash');
+        if (!hasAffinity && gw.replicas > 1) {
+          splitTracePenalty = Math.min(0.45, 0.18 + (w.spansPerTrace / 40) * 0.22);
+          gwErrTraces = t2Err * (1 - splitTracePenalty);
+          gwSlowTraces = t2Slow * (1 - splitTracePenalty);
+          nd.gateway.diag = `Tail Sampling split across pods (${Math.round(splitTracePenalty * 100)}% error loss on ${w.spansPerTrace}-span traces)! Enable Clustering, loadbalancing exporter, or TRACE_HASH.`;
+        }
+        gwOkTraces = t2Ok * (gw.samplePct / 100);
+      }
+      const gwProfiles = p2;
+
+      const gwInTotal = m2 + l2Useful + l2Debug + t2Err + t2Slow + t2Ok + p2;
+      const gwPostFilterTotal = gwMetrics + gwLogs + gwErrTraces + gwSlowTraces + gwOkTraces + gwProfiles;
+
+      const tailCpuCost = (gw.tailSampling ? 1.18 : 1.0) * (gw.spanMetrics ? 1.06 : 1.0) * (gw.serviceGraph ? 1.04 : 1.0) * (gw.redactPii ? 1.04 : 1.0);
+      const gwCapItems = (gw.replicas * 27000) / (imbalanceMult * tailCpuCost);
+      nd.gateway.queueCap = gw.replicas * 3000;
+
+      const gwCardMem = Math.max(0, (gwCardMult - 1) * 0.16) / Math.max(1, gw.replicas * 0.6);
+      const tailBufferMem = gw.tailSampling
+        ? Math.min(0.48, ((t2Err + t2Slow + t2Ok) * gw.decisionWaitS) / Math.max(1, gw.replicas * 260000))
+        : 0;
+      const gwTargetMem = Math.min(1.5, (gwInTotal / Math.max(1, gwCapItems)) * 0.70 + gwCardMem + tailBufferMem + (nd.gateway.queue / nd.gateway.queueCap) * 0.42);
+      nd.gateway.mem += (gwTargetMem - nd.gateway.mem) * Math.min(1, dt * 4);
+      nd.gateway.load = Math.min(1.4, gwInTotal / Math.max(1, gwCapItems));
+
+      const podLoads = [];
+      const avgPodLoad = gwInTotal / Math.max(1, gw.replicas * 27000 / tailCpuCost);
+      for (let i = 0; i < Math.min(6, gw.replicas); i++) {
+        if (h2Pinned) {
+          const share = i === 0 ? 0.78 : (0.22 / Math.max(1, gw.replicas - 1));
+          podLoads.push(Math.min(1.3, avgPodLoad * gw.replicas * share));
+        } else {
+          const jitter = 1 + ((i % 2 === 0 ? 0.05 : -0.05) * (imbalanceMult > 1.1 ? 2.5 : 0.4));
+          podLoads.push(Math.min(1.3, avgPodLoad * jitter));
+        }
+      }
+      nd.gateway.podLoads = podLoads;
+      nd.gateway.pinned = h2Pinned;
+      nd.gateway.spanMetricsBias = spanMetricsBias;
+
+      gwDroppedUseful = (t2Err + t2Slow) * splitTracePenalty;
+      let gwOutScale = 1.0;
+
+      if (nd.gateway.oomTimer > 0) {
+        nd.gateway.errCode = 'OOMKILL';
+        nd.gateway.diag = 'Gateway OOMKilled! Enable memory_limiter, fix HTTP/2 pinning, lower decision_wait, or scrub cardinality.';
+        gwDroppedUseful += gwMetrics + l2Useful + gwErrTraces + gwSlowTraces + gwOkTraces + gwProfiles;
+        nd.gateway.errRate = gwInTotal;
+        gwOutScale = 0;
+      } else if (!gw.memoryLimiter && nd.gateway.mem > 1.04) {
+        nd.gateway.oomTimer = 4.5;
+        nd.gateway.queue = 0;
+        nd.gateway.errCode = 'OOMKILL';
+        this._pushAlert('crit', 'otel-gateway OOMKilled! Enable memory_limiter & check HTTP/2 pinning / cardinality.');
+        this._spawnDropSparks('gateway', 16);
+        gwDroppedUseful += gwMetrics + l2Useful + gwErrTraces + gwSlowTraces + gwOkTraces + gwProfiles;
+        nd.gateway.errRate = gwInTotal;
+        gwOutScale = 0;
+      } else {
+        const demand = gwPostFilterTotal * dt + nd.gateway.queue;
+        const flush = Math.min(demand, gwCapItems * 1.08 * dt);
+        let rem = demand - flush;
+        if (rem > nd.gateway.queueCap) {
+          const ovf = (rem - nd.gateway.queueCap) / dt;
+          rem = nd.gateway.queueCap;
+          const uFrac = (gwMetrics + l2Useful + gwErrTraces + gwSlowTraces + gwOkTraces + gwProfiles) / Math.max(1, gwPostFilterTotal);
+          gwDroppedUseful += ovf * uFrac;
+          nd.gateway.errCode = h2Pinned ? 'H2_PIN' : (gw.memoryLimiter ? 'MEM_LIM' : 'Q_FULL');
+          nd.gateway.errRate += ovf;
+          if (!nd.gateway.diag) {
+            nd.gateway.diag = h2Pinned
+              ? 'HTTP/2 gRPC pinned onto Pod 0! Switch Proxy to L7 gRPC or enable Collector loadbalancing exporter.'
+              : 'Gateway saturated - scale Gateway replicas, enable clustering, or filter noise earlier.';
+          }
+          if (Math.random() < 0.35) this._spawnDropSparks('gateway', 4);
+        }
+        nd.gateway.queue = rem;
+        gwOutScale = (flush / dt) / Math.max(1, gwPostFilterTotal);
+      }
+
+      if (spanMetricsBias && !nd.gateway.errCode) {
+        nd.gateway.errCode = 'BIAS!';
+        nd.gateway.diag = `spanmetrics is wired AFTER tail_sampling (${gw.samplePct}% 2xx) - RED metrics are distorted! Move spanmetrics BEFORE tail_sampling.`;
+      } else if (h2Pinned && !nd.gateway.errCode) {
+        nd.gateway.errCode = 'H2_PIN';
+        if (!nd.gateway.diag) nd.gateway.diag = 'HTTP/2 sticky pinning: Pod 0 carries ~78% load while sibling pods sit idle.';
+      }
+
+      m3 = gwMetrics * gwOutScale;
+      l3Useful = l2Useful * gwOutScale;
+      l3Debug = gwDebugLogs * gwOutScale;
+      t3Err = gwErrTraces * gwOutScale;
+      t3Slow = gwSlowTraces * gwOutScale;
+      t3Ok = gwOkTraces * gwOutScale;
+      p3 = gwProfiles * gwOutScale;
+    }
 
     // =========================================================================
-    // TIER 4B: INGESTING / FORWARDING ALLOYS (WAL, Shards, Retries, Backoff & Jitter!)
+    // TIER 4: INGESTER / MULTI-SIGNAL WAL & LGTM+P BACKENDS
     // =========================================================================
     const ing = cfg.ingester;
-    if (nd.ingester.oomTimer > 0) nd.ingester.oomTimer = Math.max(0, nd.ingester.oomTimer - dt);
+    const ingInTotal = m3 + l3Useful + l3Debug + t3Err + t3Slow + t3Ok + p3;
 
-    const ingInTotal = m3 + l3Useful + l3Debug + t3Err + t3Ok;
-    nd.ingester.queueCap = ing.walBuffer * 7.5 * Math.max(1, ing.replicas * 0.65);
+    // Multi-tenant isolation from NGINX $host -> X-Scope-OrgID increases effective per-tenant headroom!
+    const multiTenantBoost = (topo.nginx && ngx.tenantHostHeader && ngx.proxyMode === 'l7') ? 1.25 : 1.0;
+    const effMimirMaxSeries = Math.round(this.lgtm.mimirMaxSeries * multiTenantBoost);
+    const effLokiMaxStreams = Math.round(this.lgtm.lokiMaxStreams * multiTenantBoost);
 
-    // Parallel flush throughput driven by replicas & max_shards
-    const shardEff = Math.min(1.4, 0.45 + Math.log2(ing.maxShards) * 0.19);
-    const ingCapItems = ing.replicas * 26000 * shardEff;
+    const spanMetricsSeries = (topo.gateway && gw.spanMetrics)
+      ? Math.round(this.labWorkload.services * 160 * (gwCardMult > 1 ? gwCardMult * 1.6 : 1.0))
+      : 0;
+    const serviceGraphSeries = (topo.gateway && gw.serviceGraph) ? Math.round(this.labWorkload.services * 30) : 0;
+    const tempConversionFactor = (topo.ingester && w.temporality === 'cumulative' && ing.temporality === 'delta') ? 0.90 : 1.0;
+    const activeSeries = Math.round((w.baseSeries * gwCardMult * tempConversionFactor + spanMetricsSeries + serviceGraphSeries) * (m3 > 50 ? 1 : 0.25));
+    const effectiveStreamMult = w.structuredMetadata ? (1 + (gwLogStreamMult - 1) * 0.22) : gwLogStreamMult;
+    const activeStreams = Math.round(2400 * effectiveStreamMult * ((l3Useful + l3Debug) > 20 ? 1 : 0.2));
 
-    // Check LGTM backend pressure BEFORE flushing so WAL absorbs brownouts/429s!
-    const activeSeries = Math.round(w.baseSeries * gwCardMult * (m3 > 50 ? 1 : 0.25));
-    const activeStreams = Math.round(2400 * gwLogStreamMult * ((l3Useful + l3Debug) > 20 ? 1 : 0.2));
     nd.mimir.activeSeries = activeSeries;
     nd.mimir.brownout = w.mimirBrownout;
     nd.loki.activeStreams = activeStreams;
     nd.loki.brownout = w.lokiBrownout;
     nd.tempo.brownout = w.tempoBrownout;
+    nd.pyroscope.brownout = w.pyroscopeBrownout;
 
-    // Retry amplification physics!
-    const backendTrouble = w.mimirBrownout || w.lokiBrownout || w.tempoBrownout ||
-      activeSeries > this.lgtm.mimirMaxSeries || activeStreams > this.lgtm.lokiMaxStreams;
-
-    let targetRetryAmp = 1.0;
-    if (ing.retryEnabled && (nd.ingester.queue > nd.ingester.queueCap * 0.12 || backendTrouble)) {
-      if (ing.retryBackoff === 'aggressive') {
-        targetRetryAmp = ing.retryJitter ? 2.15 : 3.2; // Massive retry storm!
-      } else {
-        targetRetryAmp = ing.retryJitter ? 1.08 : 1.38; // Clean exponential backoff!
-      }
-    }
-    nd.ingester.retryAmp += (targetRetryAmp - nd.ingester.retryAmp) * Math.min(1, dt * 2.5);
-    nd.ingester.retryRps = Math.max(0, Math.round((nd.ingester.retryAmp - 1) * (ingInTotal / 200)));
-
-    if (nd.ingester.retryAmp > 1.75) {
-      nd.ingester.errCode = 'R_STORM';
-      nd.ingester.diag = `RETRY STORM (×${nd.ingester.retryAmp.toFixed(1)} load)! Switch to Exponential Backoff + enable Jitter & larger WAL buffer.`;
-      this._pushAlert('crit', `Retry Storm amplifying Ingester traffic ×${nd.ingester.retryAmp.toFixed(1)}!`);
-      if (Math.random() < 0.45) this._spawnRetryArc();
-    } else if (nd.ingester.retryAmp > 1.12 && Math.random() < 0.18) {
-      this._spawnRetryArc();
-    }
-
-    // Ingester RAM & OOM check
-    const ingWorkLoad = (ingInTotal * nd.ingester.retryAmp) / Math.max(1, ingCapItems);
-    const ingTargetMem = Math.min(1.5, ingWorkLoad * 0.65 + (nd.ingester.queue / Math.max(1, nd.ingester.queueCap)) * 0.25 + (gwCardMult > 2 ? 0.15 : 0));
-    nd.ingester.mem += (ingTargetMem - nd.ingester.mem) * Math.min(1, dt * 3.5);
-    nd.ingester.load = Math.min(1.4, ingWorkLoad);
-
-    // Compute how much LGTM can actually accept right now (per signal!)
-    const mimirCapNow = w.mimirBrownout ? 0 : this.lgtm.mimirMaxRate * (activeSeries > this.lgtm.mimirMaxSeries ? Math.max(0.18, this.lgtm.mimirMaxSeries / activeSeries) : 1.0);
-    const logBytesPerItem = 540 * (gw.compression === 'zstd' ? 0.45 : (gw.compression === 'gzip' ? 0.6 : 1.0));
-    const lokiCapItemsNow = w.lokiBrownout ? 0 : ((this.lgtm.lokiMaxMbSec * 1024 * 1024) / logBytesPerItem) * (activeStreams > this.lgtm.lokiMaxStreams ? Math.max(0.22, this.lgtm.lokiMaxStreams / activeStreams) : 1.0);
+    const mimirCapNow = w.mimirBrownout ? 0 : this.lgtm.mimirMaxRate * (activeSeries > effMimirMaxSeries ? Math.max(0.18, effMimirMaxSeries / activeSeries) : 1.0);
+    const activeExpComp = topo.gateway ? gw.compression : (topo.collector ? col.compression : 'none');
+    const logBytesPerItem = w.avgLogBytes * (activeExpComp === 'zstd' ? 0.45 : (activeExpComp === 'gzip' ? 0.6 : 1.0));
+    const lokiCapItemsNow = w.lokiBrownout ? 0 : ((this.lgtm.lokiMaxMbSec * 1024 * 1024) / Math.max(120, logBytesPerItem)) * (activeStreams > effLokiMaxStreams ? Math.max(0.22, effLokiMaxStreams / activeStreams) : 1.0);
     const tempoCapNow = w.tempoBrownout ? 0 : this.lgtm.tempoMaxSpans;
+    const pyroCapNow = w.pyroscopeBrownout ? 0 : this.lgtm.pyroscopeMaxSamples;
 
     let ingDroppedUseful = 0;
     let outM = 0;
     let outLUseful = 0;
     let outLDebug = 0;
     let outTErr = 0;
+    let outTSlow = 0;
     let outTOk = 0;
+    let outP = 0;
+    let lokiMbSec = 0;
 
-    if (nd.ingester.oomTimer > 0) {
-      nd.ingester.errCode = 'OOMKILL';
-      nd.ingester.diag = 'Ingester OOMKilled! Enable memory_limiter, fix retry storms, or add replicas.';
-      ingDroppedUseful = m3 + l3Useful + t3Err + t3Ok;
-      nd.ingester.errRate = ingInTotal;
-    } else if (!ing.memoryLimiter && nd.ingester.mem > 1.05) {
-      nd.ingester.oomTimer = 4.5;
-      nd.ingester.queue *= 0.25; // RAM queue lost, partial WAL survives
-      nd.ingester.errCode = 'OOMKILL';
-      this._pushAlert('crit', 'alloy-ingester OOMKilled under retry/load pressure!');
-      this._spawnDropSparks('ingester', 16);
-      ingDroppedUseful = m3 + l3Useful + t3Err + t3Ok;
-      nd.ingester.errRate = ingInTotal;
+    if (!topo.ingester) {
+      // Bypassed Ingester: upstream exports directly into LGTM+P (no dedicated Ingester WAL!)
+      nd.ingester.load = 0;
+      nd.ingester.mem = 0;
+      nd.ingester.queue = 0;
+      nd.ingester.retryAmp = 1;
+      nd.ingester.retryRps = 0;
+      nd.ingester.diag = 'Ingester / WAL tier BYPASSED - exporting directly into LGTM+P (brownouts drop unless Collector WAL handles backpressure).';
+
+      outM = Math.min(m3, mimirCapNow);
+      const tryL = l3Useful + l3Debug;
+      const outL = Math.min(tryL, lokiCapItemsNow);
+      const lFrac = outL / Math.max(1, tryL);
+      outLUseful = l3Useful * lFrac;
+      outLDebug = l3Debug * lFrac;
+      const tryT = t3Err + t3Slow + t3Ok;
+      const outT = Math.min(tryT, tempoCapNow);
+      const tFrac = outT / Math.max(1, tryT);
+      outTErr = t3Err * tFrac;
+      outTSlow = t3Slow * tFrac;
+      outTOk = t3Ok * tFrac;
+      outP = Math.min(p3, pyroCapNow);
+      ingDroppedUseful = Math.max(0, (m3 - outM) + (l3Useful - outLUseful) + ((t3Err + t3Slow + t3Ok) - outT) + (p3 - outP));
+      lokiMbSec = (tryL * logBytesPerItem) / (1024 * 1024);
+
+      this._updateBackendDiagnostics(nd, w, {
+        tryM: m3, outM, mimirCapNow, activeSeries, effMimirMaxSeries,
+        tryLTotal: tryL, outL, lokiCapItemsNow, lokiMbSec, activeStreams, effLokiMaxStreams,
+        tryTTotal: tryT, outT, tempoCapNow,
+        tryP: p3, outP, pyroCapNow,
+      });
     } else {
-      // Total offered to LGTM = inbound + draining WAL (throttled by ingCapItems / retryAmp)
-      const walDrainCap = Math.max(0, ingCapItems / Math.max(1, nd.ingester.retryAmp * 0.85));
-      const availableTotal = ingInTotal + Math.min(nd.ingester.queue / dt, walDrainCap * 0.75);
-      const scaleFromPool = availableTotal / Math.max(1, ingInTotal);
+      if (nd.ingester.oomTimer > 0) nd.ingester.oomTimer = Math.max(0, nd.ingester.oomTimer - dt);
 
-      const tryM = m3 * scaleFromPool;
-      const tryLTotal = (l3Useful + l3Debug) * scaleFromPool;
-      const tryTTotal = (t3Err + t3Ok) * scaleFromPool;
+      nd.ingester.queueCap = ing.walBuffer * 7.5 * Math.max(1, ing.replicas * 0.65);
+      const shardEff = Math.min(1.4, 0.45 + Math.log2(ing.maxShards) * 0.19);
+      const ingCapItems = ing.replicas * 28000 * shardEff;
 
-      // Apply LGTM per-backend ceilings (with retry penalty on distributors during retry storms!)
-      const stormPenalty = nd.ingester.retryAmp > 1.6 ? (1 / Math.sqrt(nd.ingester.retryAmp)) : 1.0;
-      outM = Math.min(tryM, mimirCapNow * stormPenalty);
-      const outL = Math.min(tryLTotal, lokiCapItemsNow * stormPenalty);
-      const outT = Math.min(tryTTotal, tempoCapNow * stormPenalty);
+      const backendTrouble = w.mimirBrownout || w.lokiBrownout || w.tempoBrownout || w.pyroscopeBrownout ||
+        activeSeries > effMimirMaxSeries || activeStreams > effLokiMaxStreams;
 
-      const lFrac = outL / Math.max(1, tryLTotal);
-      outLUseful = l3Useful * scaleFromPool * lFrac;
-      outLDebug = l3Debug * scaleFromPool * lFrac;
+      let targetRetryAmp = 1.0;
+      if (ing.retryEnabled && (nd.ingester.queue > nd.ingester.queueCap * 0.12 || backendTrouble)) {
+        targetRetryAmp = ing.retryBackoff === 'aggressive'
+          ? (ing.retryJitter ? 2.15 : 3.2)
+          : (ing.retryJitter ? 1.08 : 1.38);
+      }
+      nd.ingester.retryAmp += (targetRetryAmp - nd.ingester.retryAmp) * Math.min(1, dt * 2.5);
+      nd.ingester.retryRps = Math.max(0, Math.round((nd.ingester.retryAmp - 1) * (ingInTotal / 200)));
 
-      const tFrac = outT / Math.max(1, tryTTotal);
-      outTErr = t3Err * scaleFromPool * tFrac;
-      outTOk = t3Ok * scaleFromPool * tFrac;
+      if (nd.ingester.retryAmp > 1.75) {
+        nd.ingester.errCode = 'R_STORM';
+        nd.ingester.diag = `RETRY STORM (x${nd.ingester.retryAmp.toFixed(1)} load)! Switch to Exponential Backoff + Jitter & larger WAL buffer.`;
+        this._pushAlert('crit', `Retry Storm amplifying Ingester traffic x${nd.ingester.retryAmp.toFixed(1)}!`);
+        if (Math.random() < 0.45) this._spawnRetryArc();
+      } else if (nd.ingester.retryAmp > 1.12 && Math.random() < 0.18) {
+        this._spawnRetryArc();
+      }
 
-      const acceptedTotal = outM + outL + outT;
-      const rejectedTotal = Math.max(0, availableTotal - acceptedTotal);
+      const ingWorkLoad = (ingInTotal * nd.ingester.retryAmp) / Math.max(1, ingCapItems);
+      const ingTargetMem = Math.min(1.5, ingWorkLoad * 0.65 + (nd.ingester.queue / Math.max(1, nd.ingester.queueCap)) * (ing.otlpFileWal ? 0.22 : 0.55) + (gwCardMult > 2 ? 0.15 : 0));
+      nd.ingester.mem += (ingTargetMem - nd.ingester.mem) * Math.min(1, dt * 3.5);
+      nd.ingester.load = Math.min(1.4, ingWorkLoad);
 
-      // Update WAL queue: if retryEnabled, rejected items stay in WAL up to walBuffer; if retry OFF, rejected items drop immediately!
-      if (ing.retryEnabled) {
-        let nextQ = nd.ingester.queue + (ingInTotal - acceptedTotal) * dt;
-        if (nextQ < 0) nextQ = 0;
-        if (nextQ > nd.ingester.queueCap) {
-          const ovf = (nextQ - nd.ingester.queueCap) / dt;
-          nextQ = nd.ingester.queueCap;
-          const uFrac = (m3 + l3Useful + t3Err + t3Ok) / Math.max(1, ingInTotal);
-          ingDroppedUseful += ovf * uFrac;
-          nd.ingester.errCode = 'WAL_FULL';
-          nd.ingester.errRate += ovf;
-          if (!nd.ingester.diag) nd.ingester.diag = 'WAL Buffer FULL — increase WAL Buffer size, raise max_shards, or fix LGTM bottleneck!';
-          if (Math.random() < 0.4) this._spawnDropSparks('ingester', 5);
-        }
-        nd.ingester.queue = nextQ;
+      if (nd.ingester.oomTimer > 0) {
+        nd.ingester.errCode = 'OOMKILL';
+        nd.ingester.diag = 'Ingester OOMKilled! Enable memory_limiter, fix retry storms, or enable disk WAL.';
+        ingDroppedUseful = m3 + l3Useful + t3Err + t3Slow + t3Ok + p3;
+        nd.ingester.errRate = ingInTotal;
+      } else if (!ing.memoryLimiter && nd.ingester.mem > 1.05) {
+        nd.ingester.oomTimer = 4.5;
+        // Disk WAL preserves queued data across restarts; RAM-only queue loses it!
+        nd.ingester.queue *= ing.otlpFileWal ? 0.72 : 0.15;
+        nd.ingester.errCode = 'OOMKILL';
+        this._pushAlert('crit', 'Ingester OOMKilled under load/retry pressure!');
+        this._spawnDropSparks('ingester', 16);
+        ingDroppedUseful = m3 + l3Useful + t3Err + t3Slow + t3Ok + p3;
+        nd.ingester.errRate = ingInTotal;
       } else {
-        nd.ingester.queue = Math.max(0, nd.ingester.queue - ingCapItems * 0.5 * dt);
-        const uFrac = (m3 + l3Useful + t3Err + t3Ok) / Math.max(1, ingInTotal);
-        ingDroppedUseful += rejectedTotal * uFrac;
-        if (rejectedTotal > 200) {
-          nd.ingester.errCode = 'NO_RETRY';
-          nd.ingester.errRate += rejectedTotal;
-          nd.ingester.diag = 'Retries disabled — every 503/429 rejection is immediately dropped! Enable retry_on_failure.';
+        const walDrainCap = Math.max(0, ingCapItems / Math.max(1, nd.ingester.retryAmp * 0.85));
+        const availableTotal = ingInTotal + Math.min(nd.ingester.queue / dt, walDrainCap * 0.75);
+        const scaleFromPool = availableTotal / Math.max(1, ingInTotal);
+
+        const tryM = m3 * scaleFromPool;
+        const tryLTotal = (l3Useful + l3Debug) * scaleFromPool;
+        const tryTTotal = (t3Err + t3Slow + t3Ok) * scaleFromPool;
+        const tryP = p3 * scaleFromPool;
+
+        const stormPenalty = nd.ingester.retryAmp > 1.6 ? (1 / Math.sqrt(nd.ingester.retryAmp)) : 1.0;
+        outM = Math.min(tryM, mimirCapNow * stormPenalty);
+        const outL = Math.min(tryLTotal, lokiCapItemsNow * stormPenalty);
+        const outT = Math.min(tryTTotal, tempoCapNow * stormPenalty);
+        outP = Math.min(tryP, pyroCapNow * stormPenalty);
+
+        const lFrac = outL / Math.max(1, tryLTotal);
+        outLUseful = l3Useful * scaleFromPool * lFrac;
+        outLDebug = l3Debug * scaleFromPool * lFrac;
+
+        const tFrac = outT / Math.max(1, tryTTotal);
+        outTErr = t3Err * scaleFromPool * tFrac;
+        outTSlow = t3Slow * scaleFromPool * tFrac;
+        outTOk = t3Ok * scaleFromPool * tFrac;
+
+        // Alloy v1.8+/1.9+ Loki Disk WAL physics: if Loki is in 503/429 and lokiWal is OFF,
+        // rejected logs cannot persist to disk WAL and drop directly!
+        let lokiNoWalDrop = 0;
+        if (!ing.lokiWal && (tryLTotal - outL) > 100) {
+          lokiNoWalDrop = Math.max(0, (l3Useful - outLUseful));
+          ingDroppedUseful += lokiNoWalDrop;
+          if (!nd.ingester.errCode) {
+            nd.ingester.errCode = 'NO_LWAL';
+            nd.ingester.diag = 'loki.write Disk WAL is OFF (Alloy v1.2 style) - rejected logs dropped during Loki 503/429! Enable Loki Disk WAL.';
+          }
         }
-      }
 
-      // Per-LGTM Backend health diagnostics
-      nd.mimir.load = Math.min(1.4, Math.max(tryM / Math.max(1, this.lgtm.mimirMaxRate), activeSeries / Math.max(1, this.lgtm.mimirMaxSeries)));
-      if (w.mimirBrownout) {
-        nd.mimir.errCode = '503';
-        nd.mimir.diag = 'Mimir distributor 503 brownout! Rely on Ingester WAL + Exponential Backoff + Jitter to buffer cleanly.';
-      } else if (activeSeries > this.lgtm.mimirMaxSeries) {
-        nd.mimir.errCode = 'CARD!';
-        nd.mimir.errRate = Math.max(0, tryM - outM);
-        nd.mimir.diag = `429 max_global_series_per_user (${(activeSeries / 1000).toFixed(0)}k > ${(this.lgtm.mimirMaxSeries / 1000).toFixed(0)}k)! Drop high-cardinality labels in Collector or Gateway.`;
-        if (Math.random() < 0.35) this._spawnDropSparks('mimir', 4);
-      } else if (tryM > mimirCapNow + 200) {
-        nd.mimir.errCode = '429';
-        nd.mimir.errRate = tryM - outM;
-        nd.mimir.diag = 'Mimir ingestion_rate limit hit! Increase scrape_interval or drop noisy metrics.';
-      }
+        const acceptedTotal = outM + outL + outT + outP;
+        const rejectedTotal = Math.max(0, availableTotal - acceptedTotal);
+        const bufferedInDelta = (ingInTotal - acceptedTotal - lokiNoWalDrop);
 
-      const lokiMbSec = (tryLTotal * logBytesPerItem) / (1024 * 1024);
-      nd.loki.load = Math.min(1.4, Math.max(lokiMbSec / Math.max(1, this.lgtm.lokiMaxMbSec), activeStreams / Math.max(1, this.lgtm.lokiMaxStreams)));
-      if (w.lokiBrownout) {
-        nd.loki.errCode = '503';
-        nd.loki.diag = 'Loki distributor 503 brownout! Buffered in Ingester WAL if retries & WAL are properly sized.';
-      } else if (activeStreams > this.lgtm.lokiMaxStreams) {
-        nd.loki.errCode = 'STREAMS';
-        nd.loki.errRate = Math.max(0, tryLTotal - outL);
-        nd.loki.diag = `Loki 429 max_streams (${(activeStreams / 1000).toFixed(1)}k > ${(this.lgtm.lokiMaxStreams / 1000).toFixed(0)}k)! Scrub request_uuid labels via relabel.`;
-        if (Math.random() < 0.35) this._spawnDropSparks('loki', 4);
-      } else if (tryLTotal > lokiCapItemsNow + 150) {
-        nd.loki.errCode = '429';
-        nd.loki.errRate = tryLTotal - outL;
-        nd.loki.diag = `Loki MB/s limit hit (${lokiMbSec.toFixed(1)} > ${this.lgtm.lokiMaxMbSec} MB/s)! Filter DEBUG logs at Collector & enable zstd.`;
-        if (Math.random() < 0.35) this._spawnDropSparks('loki', 4);
-      }
+        if (ing.retryEnabled) {
+          let nextQ = nd.ingester.queue + bufferedInDelta * dt;
+          if (nextQ < 0) nextQ = 0;
+          if (nextQ > nd.ingester.queueCap) {
+            const ovf = (nextQ - nd.ingester.queueCap) / dt;
+            nextQ = nd.ingester.queueCap;
+            const uFrac = (m3 + l3Useful + t3Err + t3Slow + t3Ok + p3) / Math.max(1, ingInTotal);
+            ingDroppedUseful += ovf * uFrac;
+            nd.ingester.errCode = 'WAL_FULL';
+            nd.ingester.errRate += ovf;
+            if (!nd.ingester.diag) nd.ingester.diag = 'WAL Buffer FULL - increase WAL Buffer size, raise max_shards, or fix backend bottleneck.';
+            if (Math.random() < 0.4) this._spawnDropSparks('ingester', 5);
+          }
+          nd.ingester.queue = nextQ;
+        } else {
+          nd.ingester.queue = Math.max(0, nd.ingester.queue - ingCapItems * 0.5 * dt);
+          const uFrac = (m3 + l3Useful + t3Err + t3Slow + t3Ok + p3) / Math.max(1, ingInTotal);
+          ingDroppedUseful += rejectedTotal * uFrac;
+          if (rejectedTotal > 200) {
+            nd.ingester.errCode = 'NO_RETRY';
+            nd.ingester.errRate += rejectedTotal;
+            nd.ingester.diag = 'retry_on_failure disabled - transient 503/429 responses drop immediately!';
+          }
+        }
 
-      nd.tempo.spansSec = Math.round(outT);
-      nd.tempo.load = Math.min(1.4, tryTTotal / Math.max(1, this.lgtm.tempoMaxSpans));
-      if (w.tempoBrownout) {
-        nd.tempo.errCode = '503';
-        nd.tempo.diag = 'Tempo distributor 503 brownout!';
-      } else if (tryTTotal > tempoCapNow + 150) {
-        nd.tempo.errCode = '429';
-        nd.tempo.errRate = tryTTotal - outT;
-        nd.tempo.diag = `Tempo span ceiling hit (${(tryTTotal / 1000).toFixed(1)}k > ${(this.lgtm.tempoMaxSpans / 1000).toFixed(0)}k spans/s)! Enable Gateway Tail Sampling!`;
-        if (Math.random() < 0.35) this._spawnDropSparks('tempo', 4);
+        lokiMbSec = (tryLTotal * logBytesPerItem) / (1024 * 1024);
+        this._updateBackendDiagnostics(nd, w, {
+          tryM, outM, mimirCapNow, activeSeries, effMimirMaxSeries,
+          tryLTotal, outL, lokiCapItemsNow, lokiMbSec, activeStreams, effLokiMaxStreams,
+          tryTTotal, outT, tempoCapNow,
+          tryP, outP, pyroCapNow,
+        });
       }
     }
 
     // =========================================================================
-    // TIER 5: GRAFANA SLO, VISIBILITY & LATENCY SCORING
+    // TIER 5: GRAFANA SLO, COMPLIANCE & VISIBILITY SCORING
     // =========================================================================
-    // Intentional Tail Sampling of healthy 2xx traces is NOT counted as a drop — only unintended drops & lost error traces!
-    const expectedHealthyTraces = gw.tailSampling ? rawOkTraces * (gw.samplePct / 100) : rawOkTraces;
-    const expectedUsefulTarget = (col.dropHighCard || gw.dropHighCard ? w.metrics * 0.92 : w.metrics) + rawUsefulLogs + rawErrorTraces + expectedHealthyTraces;
-    const usefulDelivered = Math.min(expectedUsefulTarget, outM + outLUseful + outTErr + outTOk);
+    const piiRedacted = (topo.collector && col.redactPii) || (topo.gateway && gw.redactPii);
+    const piiLeaked = w.piiEnabled && !piiRedacted;
+    if (piiLeaked) {
+      const targetNode = topo.collector ? nd.collector : (topo.gateway ? nd.gateway : nd.workload);
+      if (!targetNode.errCode) targetNode.errCode = 'PII!';
+      if (!targetNode.diag) targetNode.diag = 'Compliance alert: Raw PII leaking in logs & spans! Enable OTTL PII Redaction.';
+    }
+
+    const expectedHealthyTraces = (topo.gateway && gw.tailSampling) ? rawOkTraces * (gw.samplePct / 100) : rawOkTraces;
+    const scrubbedMetrics = ((topo.collector && col.dropHighCard) || (topo.gateway && gw.dropHighCard)) ? w.metrics * 0.92 : w.metrics;
+    const expectedProfiles = (topo.collector && !col.profilesEnabled) ? 0 : rawProfiles;
+    const expectedTraces = rawErrorTraces + rawSlowTraces + expectedHealthyTraces;
+    const expectedUsefulTarget = scrubbedMetrics + rawUsefulLogs + expectedTraces + expectedProfiles;
+    const usefulDelivered =
+      Math.min(scrubbedMetrics, outM) +
+      Math.min(rawUsefulLogs, outLUseful) +
+      Math.min(expectedTraces, outTErr + outTSlow + outTOk) +
+      Math.min(expectedProfiles, outP);
     const totalDroppedUseful = colDroppedUseful + ngxDroppedUseful + gwDroppedUseful + ingDroppedUseful;
 
-    // During a brownout, items safely sitting inside WAL are BUFFERED (not dropped!) — small latency bump, zero drop!
-    const walBufferedPct = nd.ingester.queue / Math.max(1, nd.ingester.queueCap);
+    const walBufferedPct = topo.ingester ? (nd.ingester.queue / Math.max(1, nd.ingester.queueCap)) : 0;
     const dropPct = Math.min(100, (totalDroppedUseful / Math.max(1, expectedUsefulTarget)) * 100);
-    const errVisPct = Math.min(100, (outTErr / Math.max(1, rawErrorTraces)) * 100);
-    const freshnessPenalty = col.scrapeInterval >= 60 ? 5 : 0;
+    const errVisPct = rawErrorTraces > 1 ? Math.min(100, (outTErr / Math.max(1, rawErrorTraces)) * 100) : 100;
+    const freshnessPenalty = (topo.collector && col.scrapeInterval >= 60) ? 5 : 0;
+    const tailLatencyMs = (topo.gateway && gw.tailSampling) ? gw.decisionWaitS * 120 : 0;
     const latencyMs = Math.round(
       35 +
-      col.batchTimeoutMs * 0.22 +
-      (nd.collector.queue / Math.max(1, nd.collector.queueCap)) * 900 +
-      (nd.gateway.queue / Math.max(1, nd.gateway.queueCap)) * 1400 +
+      this.lgtm.addedLatencyMs +
+      (topo.collector ? col.batchTimeoutMs * 0.22 : 0) +
+      tailLatencyMs +
+      (topo.collector ? (nd.collector.queue / Math.max(1, nd.collector.queueCap)) * 900 : 0) +
+      (topo.gateway ? (nd.gateway.queue / Math.max(1, nd.gateway.queueCap)) * 1400 : 0) +
       walBufferedPct * 2600 +
-      (nd.ingester.retryAmp - 1) * 900
+      (topo.ingester ? (nd.ingester.retryAmp - 1) * 900 : 0)
     );
-    const latencyPenalty = latencyMs > 3200 ? Math.min(12, (latencyMs - 3200) / 350) : 0;
+    const latencyPenalty = latencyMs > 3400 ? Math.min(12, (latencyMs - 3400) / 350) : 0;
     const budgetPenalty = overBudget ? Math.min(15, (cost - this.scenario.budget) * 0.12) : 0;
+    const piiPenalty = piiLeaked ? 14 : 0;
+    const biasPenalty = spanMetricsBias ? 10 : 0;
 
-    // Smooth live SLO (weighted blend: 65% zero-drop useful delivery, 35% error-trace visibility - penalties)
-    const deliveryComponent = w.mimirBrownout || w.lokiBrownout
-      ? Math.max(0, 100 - dropPct * 1.15) // During brownout, buffering in WAL keeps SLO green!
+    const anyBrownout = w.mimirBrownout || w.lokiBrownout || w.pyroscopeBrownout;
+    const deliveryComponent = anyBrownout
+      ? Math.max(0, 100 - dropPct * 1.15)
       : Math.min(100, (usefulDelivered / Math.max(1, expectedUsefulTarget)) * 100);
     const errComponent = w.tempoBrownout ? 98 : errVisPct;
-    const rawSlo = Math.max(0, Math.min(100, deliveryComponent * 0.68 + errComponent * 0.32 - freshnessPenalty - latencyPenalty - budgetPenalty));
+    const rawSlo = Math.max(0, Math.min(100, deliveryComponent * 0.68 + errComponent * 0.32 - freshnessPenalty - latencyPenalty - budgetPenalty - piiPenalty - biasPenalty));
     this.metrics.slo += (rawSlo - this.metrics.slo) * Math.min(1, dt * 2.2);
 
-    // Update node health badges
-    for (const k of ['collector', 'nginx', 'gateway', 'ingester', 'mimir', 'loki', 'tempo']) {
+    for (const k of ['collector', 'nginx', 'gateway', 'ingester', 'mimir', 'loki', 'tempo', 'pyroscope']) {
       const n = nd[k];
-      if (n.oomTimer > 0 || n.errCode === '413' || n.errCode === 'R_STORM' || n.errCode === 'WAL_FULL' || n.errCode === 'CARD!' || n.errCode === '503') {
+      if ((k in topo) && !topo[k]) {
+        n.health = 'ok';
+        continue;
+      }
+      if (n.oomTimer > 0 || n.errCode === '413' || n.errCode === 'gRPC 8' || n.errCode === 'R_STORM' || n.errCode === 'WAL_FULL' || n.errCode === 'CARD!' || n.errCode === '503' || n.errCode === 'PII!' || n.errCode === 'NO_LWAL') {
         n.health = 'crit';
       } else if (n.errCode || n.load > 0.88 || n.mem > 0.86 || (n.queueCap > 10 && n.queue / n.queueCap > 0.72)) {
         n.health = 'warn';
@@ -763,41 +1033,52 @@ export class AlloyPipelineSim {
     }
     nd.grafana.slo = this.metrics.slo;
     nd.grafana.errVis = errVisPct;
-    nd.grafana.health = this.metrics.slo >= 92 ? 'ok' : (this.metrics.slo >= 78 ? 'warn' : 'crit');
-    nd.grafana.diag = overBudget
-      ? `Over infra budget ($${cost} > $${this.scenario.budget})! Trim unused replicas or filter earlier.`
-      : (this.metrics.slo >= 95 ? 'All LGTM dashboards & alerts healthy!' : 'SLO degraded — inspect red/amber pipeline tiers.');
+    nd.grafana.health = (this.metrics.slo >= 92 && !piiLeaked && !spanMetricsBias) ? 'ok' : (this.metrics.slo >= 78 ? 'warn' : 'crit');
+    nd.grafana.diag = piiLeaked
+      ? 'Compliance violation: PII leaking in telemetry! Enable OTTL redaction.'
+      : spanMetricsBias
+        ? 'RED metrics distorted: spanmetrics is AFTER tail_sampling! Reorder before tail_sampling.'
+        : overBudget
+          ? `Over infra budget ($${cost} > $${this.scenario.budget})! Trim unused replicas or filter earlier.`
+          : (this.metrics.slo >= 95 ? 'All 4 OTel signals, exemplars & SLOs healthy!' : 'SLO degraded - inspect red/amber pipeline tiers.');
 
-    // Sync metrics snapshot
     Object.assign(this.metrics, {
       inMetrics: Math.round(w.metrics),
       inLogs: Math.round(w.logs),
       inTraces: Math.round(w.traces),
+      inProfiles: Math.round(rawProfiles),
       outMetrics: Math.round(outM),
       outLogs: Math.round(outLUseful + outLDebug),
-      outTraces: Math.round(outTErr + outTOk),
+      outTraces: Math.round(outTErr + outTSlow + outTOk),
+      outProfiles: Math.round(outP),
       usefulIn: Math.round(rawUsefulTotal),
       usefulOut: Math.round(usefulDelivered),
       usefulDropped: Math.round(totalDroppedUseful),
+      permDrops: Math.round(permDrops),
       dropPct,
       errVis: errVisPct,
       latencyMs,
       activeSeries,
+      baseSeriesCalc: w.baseSeries,
+      spanMetricsSeries,
       activeStreams,
+      lokiMbSec,
       batchPayloadMb,
       nginxRps: Math.round(incomingRps),
       retryRps: nd.ingester.retryRps,
+      piiLeaked,
+      spanMetricsBias,
+      h2Pinned,
       cost,
       budget: this.scenario.budget,
       activeEventLabel: w.activeLabel,
     });
 
-    // Record Grafana Sparkline history every 0.5s
     this.histAcc += dt;
     if (this.histAcc >= 0.5) {
       this.histAcc -= 0.5;
       const pushH = (arr, v) => { arr.push(v); if (arr.length > HISTORY_LEN) arr.shift(); };
-      pushH(this.history.ingest, Math.round(outM + outLUseful + outLDebug + outTErr + outTOk));
+      pushH(this.history.ingest, Math.round(outM + outLUseful + outLDebug + outTErr + outTSlow + outTOk + outP));
       pushH(this.history.drops, Math.round(totalDroppedUseful));
       pushH(this.history.series, activeSeries);
       pushH(this.history.walPct, Math.round(walBufferedPct * 100));
@@ -805,15 +1086,12 @@ export class AlloyPipelineSim {
       pushH(this.history.slo, Math.round(this.metrics.slo));
     }
 
-    // Spawn animated telemetry packets across links
     this._emitFlowPackets(dt, {
-      m1, l1: l1Useful + l1Debug, t1: t1Err + t1Ok,
-      m2, l2: l2Useful + l2Debug, t2: t2Err + t2Ok,
-      m3, l3: l3Useful + l3Debug, t3: t3Err + t3Ok,
-      outM, outL: outLUseful + outLDebug, outT: outTErr + outTOk,
+      m: outM, l: outLUseful + outLDebug, t: outTErr + outTSlow + outTOk, p: outP,
+      inM: m1, inL: l1Useful + l1Debug, inT: t1Err + t1Slow + t1Ok, inP: p1,
+      srcP: rawProfiles,
     });
 
-    // Scenario Victory / Endless Shift Progression!
     if (this.scenario.endless) {
       if (this.metrics.slo >= 85 && !overBudget) {
         this.score += Math.round((this.metrics.slo * 0.4 + this.endlessWave * 8) * dt);
@@ -832,9 +1110,11 @@ export class AlloyPipelineSim {
         });
       }
     } else if (!this.scenario.sandbox) {
+      const memMisordered = topo.collector && col.memoryLimiter && !col.memLimiterFirst;
+      const l4OrgError = topo.nginx && nd.nginx.errCode === 'L4_ORG';
       const targetOk = this.metrics.slo >= this.scenario.targetSlo &&
         dropPct <= this.scenario.targetDropMax &&
-        !overBudget &&
+        !overBudget && !piiLeaked && !spanMetricsBias && !h2Pinned && !memMisordered && !l4OrgError &&
         nd.collector.oomTimer <= 0 && nd.gateway.oomTimer <= 0 && nd.ingester.oomTimer <= 0;
 
       if (targetOk) {
@@ -860,45 +1140,99 @@ export class AlloyPipelineSim {
     }
   }
 
+  _updateBackendDiagnostics(nd, w, b) {
+    nd.mimir.load = Math.min(1.4, Math.max(b.tryM / Math.max(1, this.lgtm.mimirMaxRate), b.activeSeries / Math.max(1, b.effMimirMaxSeries)));
+    if (w.mimirBrownout) {
+      nd.mimir.errCode = '503';
+      nd.mimir.diag = 'Mimir distributor 503 brownout! Buffered cleanly when Ingester WAL + Exponential Backoff + Jitter are active.';
+    } else if (b.activeSeries > b.effMimirMaxSeries) {
+      nd.mimir.errCode = 'CARD!';
+      nd.mimir.errRate = Math.max(0, b.tryM - b.outM);
+      nd.mimir.diag = `429 max_global_series (${(b.activeSeries / 1000).toFixed(0)}k > ${(b.effMimirMaxSeries / 1000).toFixed(0)}k)! ${w.histogramMode === 'explicit_15' ? 'Switch to Exponential Histograms or ' : ''}enable OTTL Cardinality Guard.`;
+      if (Math.random() < 0.35) this._spawnDropSparks('mimir', 4);
+    } else if (b.tryM > b.mimirCapNow + 200) {
+      nd.mimir.errCode = '429';
+      nd.mimir.errRate = b.tryM - b.outM;
+      nd.mimir.diag = 'Mimir ingestion_rate limit hit! Increase scrape_interval or drop noisy metrics.';
+    }
+
+    nd.loki.load = Math.min(1.4, Math.max(b.lokiMbSec / Math.max(1, this.lgtm.lokiMaxMbSec), b.activeStreams / Math.max(1, b.effLokiMaxStreams)));
+    if (w.lokiBrownout) {
+      nd.loki.errCode = '503';
+      nd.loki.diag = 'Loki distributor 503 brownout! Requires Alloy loki.write Disk WAL to avoid log loss.';
+    } else if (b.activeStreams > b.effLokiMaxStreams) {
+      nd.loki.errCode = 'STREAMS';
+      nd.loki.errRate = Math.max(0, b.tryLTotal - b.outL);
+      nd.loki.diag = `Loki 429 max_streams (${(b.activeStreams / 1000).toFixed(1)}k > ${(b.effLokiMaxStreams / 1000).toFixed(0)}k)! Enable OTLP Structured Metadata or drop request.uuid.`;
+      if (Math.random() < 0.35) this._spawnDropSparks('loki', 4);
+    } else if (b.tryLTotal > b.lokiCapItemsNow + 150) {
+      nd.loki.errCode = '429';
+      nd.loki.errRate = b.tryLTotal - b.outL;
+      nd.loki.diag = `Loki MB/s ceiling hit (${b.lokiMbSec.toFixed(1)} > ${this.lgtm.lokiMaxMbSec} MB/s)! Filter DEBUG logs at Collector & enable zstd.`;
+      if (Math.random() < 0.35) this._spawnDropSparks('loki', 4);
+    }
+
+    nd.tempo.spansSec = Math.round(b.outT);
+    nd.tempo.load = Math.min(1.4, b.tryTTotal / Math.max(1, this.lgtm.tempoMaxSpans));
+    if (w.tempoBrownout) {
+      nd.tempo.errCode = '503';
+      nd.tempo.diag = 'Tempo distributor 503 brownout!';
+    } else if (b.tryTTotal > b.tempoCapNow + 150) {
+      nd.tempo.errCode = '429';
+      nd.tempo.errRate = b.tryTTotal - b.outT;
+      nd.tempo.diag = `Tempo span ceiling hit (${(b.tryTTotal / 1000).toFixed(1)}k > ${(this.lgtm.tempoMaxSpans / 1000).toFixed(0)}k sp/s)! Enable Gateway Tail Sampling.`;
+      if (Math.random() < 0.35) this._spawnDropSparks('tempo', 4);
+    }
+
+    const profilesOff = this.topology.collector && !this.cfg.collector.profilesEnabled;
+    nd.pyroscope.samplesSec = Math.round(b.outP);
+    nd.pyroscope.load = profilesOff ? 0 : Math.min(1.4, b.tryP / Math.max(1, this.lgtm.pyroscopeMaxSamples));
+    if (profilesOff) {
+      nd.pyroscope.diag = 'Profiles (P) pipeline disabled at Edge Collector - 0 samples/s forwarded.';
+    } else if (w.pyroscopeBrownout) {
+      nd.pyroscope.errCode = '503';
+      nd.pyroscope.diag = 'Pyroscope 503 brownout!';
+    } else if (b.tryP > b.pyroCapNow + 150) {
+      nd.pyroscope.errCode = '429';
+      nd.pyroscope.errRate = b.tryP - b.outP;
+      nd.pyroscope.diag = `Pyroscope ceiling hit (${(b.tryP / 1000).toFixed(1)}k > ${(this.lgtm.pyroscopeMaxSamples / 1000).toFixed(0)}k/s)! Disable Profiles (P) at Collector or raise quota.`;
+      if (Math.random() < 0.3) this._spawnDropSparks('pyroscope', 3);
+    }
+  }
+
   _emitFlowPackets(dt, f) {
-    if (this.packets.length > 140) return;
+    if (this.packets.length > 165) return;
     const tryAdd = (from, to, kind, rate) => {
       if (rate < 120) return;
-      const prob = Math.min(0.65, (rate / 16000) * dt * 22);
+      const prob = Math.min(0.65, (rate / 16000) * dt * 20);
       if (Math.random() < prob) {
         this.packets.push({
-          from,
-          to,
-          kind, // 'm' | 'l' | 't'
-          t: 0,
+          from, to, kind, t: 0,
           speed: 0.72 + Math.random() * 0.35,
-          lane: (Math.random() - 0.5) * 14,
+          lane: (Math.random() - 0.5) * 16,
         });
       }
     };
-    tryAdd('workload', 'collector', 'm', f.m1);
-    tryAdd('workload', 'collector', 'l', f.l1);
-    tryAdd('workload', 'collector', 't', f.t1);
 
-    tryAdd('collector', 'nginx', 'm', f.m1);
-    tryAdd('collector', 'nginx', 'l', f.l1);
-    tryAdd('collector', 'nginx', 't', f.t1);
+    const chain = this.getActiveChain();
+    for (let i = 0; i < chain.length - 1; i++) {
+      tryAdd(chain[i], chain[i + 1], 'm', f.inM);
+      tryAdd(chain[i], chain[i + 1], 'l', f.inL);
+      tryAdd(chain[i], chain[i + 1], 't', f.inT);
+      const pRate = (chain[i] === 'workload' && chain[i + 1] === 'collector') ? f.srcP : f.inP;
+      tryAdd(chain[i], chain[i + 1], 'p', pRate);
+    }
+    const lastStage = chain[chain.length - 1];
+    tryAdd(lastStage, 'mimir', 'm', f.m);
+    tryAdd(lastStage, 'loki', 'l', f.l);
+    tryAdd(lastStage, 'tempo', 't', f.t);
+    tryAdd(lastStage, 'pyroscope', 'p', f.p);
 
-    tryAdd('nginx', 'gateway', 'm', f.m2);
-    tryAdd('nginx', 'gateway', 'l', f.l2);
-    tryAdd('nginx', 'gateway', 't', f.t2);
-
-    tryAdd('gateway', 'ingester', 'm', f.m3);
-    tryAdd('gateway', 'ingester', 'l', f.l3);
-    tryAdd('gateway', 'ingester', 't', f.t3);
-
-    tryAdd('ingester', 'mimir', 'm', f.outM);
-    tryAdd('ingester', 'loki', 'l', f.outL);
-    tryAdd('ingester', 'tempo', 't', f.outT);
-
-    if (f.outM + f.outL + f.outT > 500 && Math.random() < dt * 7) {
-      const src = ['mimir', 'loki', 'tempo'][Math.floor(Math.random() * 3)];
-      tryAdd(src, 'grafana', src === 'mimir' ? 'm' : (src === 'loki' ? 'l' : 't'), 12000);
+    if (f.m + f.l + f.t + f.p > 500 && Math.random() < dt * 7) {
+      const pool = ['mimir', 'loki', 'tempo', ...(f.p > 120 ? ['pyroscope'] : [])];
+      const src = pool[Math.floor(Math.random() * pool.length)];
+      const kind = src === 'mimir' ? 'm' : (src === 'loki' ? 'l' : (src === 'tempo' ? 't' : 'p'));
+      tryAdd(src, 'grafana', kind, 12000);
     }
   }
 
@@ -943,140 +1277,11 @@ export class AlloyPipelineSim {
     }
   }
 
-  // Generate authentic Grafana Alloy River / nginx.conf config snippet for the selected tier!
-  generateConfigSnippet(nodeId) {
-    const c = this.cfg;
-    if (nodeId === 'collector') {
-      return `// alloy-collector (replicas: ${c.collector.replicas})
-prometheus.scrape "k8s_pods" {
-  scrape_interval = "${c.collector.scrapeInterval}s"
-  forward_to      = [${c.collector.dropHighCard ? 'prometheus.relabel.card_guard.receiver' : 'otelcol.receiver.prometheus.edge.receiver'}]
-}${c.collector.dropHighCard ? `
-
-prometheus.relabel "card_guard" {
-  rule {
-    action = "labeldrop"
-    regex  = "(user_id|request_uuid|pod_ip)"
+  generateConfigSnippet(nodeId, standard = 'otel_120') {
+    return genCfg(this, nodeId, standard);
   }
-  forward_to = [otelcol.receiver.prometheus.edge.receiver]
-}` : ''}${c.collector.dropDebugLogs ? `
 
-otelcol.processor.filter "drop_debug" {
-  logs { log_record = ["severity_text == \\"DEBUG\\""] }
-  output { logs = [otelcol.processor.batch.edge.input] }
-}` : ''}${c.collector.memoryLimiter ? `
-
-otelcol.processor.memory_limiter "edge" {
-  check_interval = "1s"
-  limit          = "512MiB"
-  spike_limit    = "128MiB"
-}` : '\n// WARNING: memory_limiter DISABLED (OOMKill risk!)'}
-
-otelcol.processor.batch "edge" {
-  send_batch_size = ${c.collector.batchSize}
-  timeout         = "${c.collector.batchTimeoutMs}ms"
-  output { metrics = [otelcol.exporter.otlphttp.nginx.input] }
-}
-
-otelcol.exporter.otlphttp "nginx" {
-  client {
-    endpoint    = "https://nginx-otel.internal:443"
-    compression = "${c.collector.compression}"
-  }
-  sending_queue {
-    enabled    = true
-    queue_size = ${c.collector.queueSize}${c.collector.walEnabled ? '\n    storage    = otelcol.storage.file.wal.handler' : ''}
-  }
-}`;
-    }
-
-    if (nodeId === 'nginx') {
-      return `# /etc/nginx/conf.d/alloy-gateway.conf
-worker_processes ${c.nginx.workers};
-
-upstream alloy_gateway {
-  ${c.nginx.lbAlgo === 'consistent_hash' ? 'hash $http_x_trace_id consistent;' : (c.nginx.lbAlgo === 'least_conn' ? 'least_conn;' : '# default round_robin')}
-  server alloy-gw-0:4318;
-  server alloy-gw-1:4318;
-  ${c.nginx.keepalive ? 'keepalive 128;' : '# WARNING: keepalive disabled (502 port risk!)'}
-}
-${c.nginx.rateLimitRps > 0 ? `limit_req_zone $binary_remote_addr zone=otlp:10m rate=${c.nginx.rateLimitRps}r/s;\n` : ''}
-server {
-  listen 443 ssl http2;
-  client_max_body_size ${c.nginx.clientMaxBodyMb}m;
-
-  location /v1/ {
-    ${c.nginx.rateLimitRps > 0 ? `limit_req zone=otlp burst=${c.nginx.burst} nodelay;` : '# rate limit disabled'}
-    proxy_http_version 1.1;
-    proxy_set_header Connection "";
-    proxy_read_timeout ${c.nginx.proxyReadTimeoutS}s;
-    proxy_pass http://alloy_gateway;
-  }
-}`;
-    }
-
-    if (nodeId === 'gateway') {
-      return `// alloy-gateway (replicas: ${c.gateway.replicas}, cluster=${c.gateway.clustering})
-// flags: ${c.gateway.clustering ? '--cluster.enabled=true' : '--cluster.enabled=false'}
-${c.gateway.memoryLimiter ? `
-otelcol.processor.memory_limiter "gw" {
-  limit       = "1024MiB"
-  spike_limit = "256MiB"
-}` : '// WARNING: memory_limiter DISABLED!'}${c.gateway.dropHighCard ? `
-
-prometheus.relabel "gw_card_guard" {
-  rule {
-    action = "labeldrop"
-    regex  = "(user_id|request_uuid|pod_ip)"
-  }
-}` : ''}${c.gateway.tailSampling ? `
-
-otelcol.processor.tail_sampling "tempo_guard" {
-  decision_wait = "5s"
-  policy { name = "errors", type = "status_code", status_code { status_codes = ["ERROR"] } }
-  policy { name = "slow",   type = "latency",     latency { threshold_ms = 500 } }
-  policy { name = "ok_2xx", type = "probabilistic", probabilistic { sampling_percentage = ${c.gateway.samplePct} } }
-}` : '\n// tail_sampling disabled (forwarding 100% spans)'}
-
-otelcol.processor.batch "gw" {
-  send_batch_size = ${c.gateway.batchSize}
-}
-
-otelcol.exporter.otlp "to_ingester" {
-  client { compression = "${c.gateway.compression}" }
-}`;
-    }
-
-    if (nodeId === 'ingester') {
-      return `// alloy-ingester (replicas: ${c.ingester.replicas})
-prometheus.remote_write "mimir" {
-  endpoint {
-    url = "http://mimir-distributor:8080/api/v1/push"
-    queue_config {
-      capacity             = ${c.ingester.walBuffer}
-      max_shards           = ${c.ingester.maxShards}
-      min_backoff          = "${c.ingester.retryBackoff === 'aggressive' ? '250ms' : '1s'}"
-      max_backoff          = "${c.ingester.retryBackoff === 'aggressive' ? '500ms' : '30s'}"
-      retry_on_http_429    = ${c.ingester.retryEnabled}
-    }
-  }
-  wal { truncate_frequency = "30m" }
-}
-
-otelcol.exporter.otlphttp "loki_tempo" {
-  retry_on_failure {
-    enabled          = ${c.ingester.retryEnabled}
-    initial_interval = "${c.ingester.retryBackoff === 'aggressive' ? '0.3s' : '2s'}"
-    max_interval     = "${c.ingester.retryBackoff === 'aggressive' ? '0.6s' : '30s'}"
-    randomization_factor = ${c.ingester.retryJitter ? '0.5' : '0.0'}
-  }
-}`;
-    }
-
-    return `// Grafana LGTM Backend Limits (Active Tenant)
-// Mimir : max_ingestion_rate = ${(this.lgtm.mimirMaxRate / 1000).toFixed(0)}k/s, max_global_series = ${(this.lgtm.mimirMaxSeries / 1000).toFixed(0)}k
-// Loki  : ingestion_rate_mb  = ${this.lgtm.lokiMaxMbSec} MB/s, max_streams = ${(this.lgtm.lokiMaxStreams / 1000).toFixed(0)}k
-// Tempo : max_spans_per_sec  = ${(this.lgtm.tempoMaxSpans / 1000).toFixed(0)}k/s
-// Grafana SLO: ${this.metrics.slo.toFixed(1)}% · Error Trace Visibility: ${this.metrics.errVis.toFixed(0)}%`;
+  generateWirePayload(signal = 'metrics') {
+    return genWire(this, signal);
   }
 }

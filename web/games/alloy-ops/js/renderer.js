@@ -1,9 +1,12 @@
-// Interactive 5-Tier Grafana Alloy / NGINX / LGTM NOC Topology & Live Sparkline Renderer.
+// Interactive 6-Column OpenTelemetry / Grafana Alloy / Proxy / LGTM+P Topology & Live Sparkline Renderer.
+// Renders all 4 OTel signals (Metrics, Logs, Traces, Profiles), Gateway per-pod HTTP/2 skew mini-bars,
+// spanmetrics & PII indicators, retry-storm feedback arcs, and 4 Grafana-style live sparklines.
 
 const SIG_COLORS = {
-  m: '#f97316', // Metrics (Prometheus / Mimir Orange)
+  m: '#f97316', // Metrics (Mimir Orange)
   l: '#34d399', // Logs (Loki Emerald)
   t: '#a78bfa', // Traces (Tempo Violet)
+  p: '#ec4899', // Profiles (Pyroscope Pink - 4th OTel Signal)
 };
 
 const HEALTH_COLORS = {
@@ -20,9 +23,11 @@ const LINKS = [
   ['ingester', 'mimir'],
   ['ingester', 'loki'],
   ['ingester', 'tempo'],
+  ['ingester', 'pyroscope'],
   ['mimir', 'grafana'],
   ['loki', 'grafana'],
   ['tempo', 'grafana'],
+  ['pyroscope', 'grafana'],
 ];
 
 export class AlloyOpsRenderer {
@@ -50,13 +55,14 @@ export class AlloyOpsRenderer {
     const W = this.viewW;
     const H = this.viewH;
     const topH = Math.floor(H * 0.72);
-    const cy = Math.floor(topH * 0.52);
+    const cy = Math.floor(topH * 0.53);
 
-    const nw = Math.max(96, Math.min(134, Math.floor(W * 0.125)));
-    const nh = Math.max(118, Math.min(156, Math.floor(topH * 0.38)));
-    const lgtmW = Math.max(96, Math.min(126, Math.floor(W * 0.118)));
-    const lgtmH = Math.max(54, Math.min(72, Math.floor((topH - 76) / 4)));
-    const lgtmGap = Math.max(8, Math.floor((topH - 52 - lgtmH * 4) / 3));
+    const nw = Math.max(100, Math.min(138, Math.floor(W * 0.128)));
+    const nh = Math.max(132, Math.min(168, Math.floor(topH * 0.42)));
+    const lgtmW = Math.max(100, Math.min(132, Math.floor(W * 0.122)));
+    const backendCount = 5;
+    const lgtmH = Math.max(44, Math.min(58, Math.floor((topH - 72) / backendCount)));
+    const lgtmGap = Math.max(6, Math.floor((topH - 54 - lgtmH * backendCount) / (backendCount - 1)));
 
     const colX = [
       W * 0.085,
@@ -67,20 +73,22 @@ export class AlloyOpsRenderer {
       W * 0.905,
     ];
 
-    const stackStartY = Math.floor((topH - (lgtmH * 4 + lgtmGap * 3)) / 2) + 12;
+    const stackStartY = Math.floor((topH - (lgtmH * backendCount + lgtmGap * (backendCount - 1))) / 2) + 14;
+    const rowY = (idx) => stackStartY + lgtmH * (idx + 0.5) + lgtmGap * idx;
 
     this.layout = {
       topH,
       nodes: {
-        workload:  { x: colX[0], y: cy, w: nw * 0.92, h: nh * 0.92, title: 'WORKLOADS', sub: 'K8s · OTLP · Prom', accent: '#38bdf8' },
-        collector: { x: colX[1], y: cy, w: nw,        h: nh,        title: 'COLLECTOR', sub: 'alloy-collector',   accent: '#f97316' },
-        nginx:     { x: colX[2], y: cy, w: nw * 0.94, h: nh * 0.96, title: 'NGINX',     sub: 'Edge Ingress',      accent: '#22c55e' },
-        gateway:   { x: colX[3], y: cy, w: nw,        h: nh,        title: 'GATEWAY',   sub: 'alloy-gateway',     accent: '#a78bfa' },
-        ingester:  { x: colX[4], y: cy, w: nw * 1.02, h: nh * 1.02, title: 'INGESTER',  sub: 'alloy-ingester',    accent: '#38bdf8' },
-        mimir:     { x: colX[5], y: stackStartY + lgtmH * 0.5,                       w: lgtmW, h: lgtmH, title: 'MIMIR',   sub: 'Metrics',    accent: '#f97316', compact: true },
-        loki:      { x: colX[5], y: stackStartY + lgtmH * 1.5 + lgtmGap,             w: lgtmW, h: lgtmH, title: 'LOKI',    sub: 'Logs',       accent: '#34d399', compact: true },
-        tempo:     { x: colX[5], y: stackStartY + lgtmH * 2.5 + lgtmGap * 2,         w: lgtmW, h: lgtmH, title: 'TEMPO',   sub: 'Traces',     accent: '#a78bfa', compact: true },
-        grafana:   { x: colX[5], y: stackStartY + lgtmH * 3.5 + lgtmGap * 3,         w: lgtmW, h: lgtmH, title: 'GRAFANA', sub: 'Dash / SLO', accent: '#facc15', compact: true },
+        workload:  { x: colX[0], y: cy, w: nw * 0.94, h: nh * 0.96, title: 'WORKLOADS', sub: '4 OTel Signals',    accent: '#38bdf8' },
+        collector: { x: colX[1], y: cy, w: nw,        h: nh,        title: 'COLLECTOR', sub: 'otelcol-agent',     accent: '#f97316' },
+        nginx:     { x: colX[2], y: cy, w: nw * 0.95, h: nh * 0.96, title: 'PROXY / LB', sub: 'NGINX Edge',       accent: '#22c55e' },
+        gateway:   { x: colX[3], y: cy, w: nw * 1.04, h: nh * 1.04, title: 'GATEWAY',   sub: 'otelcol-gateway',   accent: '#a78bfa' },
+        ingester:  { x: colX[4], y: cy, w: nw * 1.02, h: nh * 1.02, title: 'INGESTER',  sub: 'Exporter / WAL',    accent: '#38bdf8' },
+        mimir:     { x: colX[5], y: rowY(0), w: lgtmW, h: lgtmH, title: 'MIMIR',     sub: 'Metrics',    accent: '#f97316', compact: true },
+        loki:      { x: colX[5], y: rowY(1), w: lgtmW, h: lgtmH, title: 'LOKI',      sub: 'Logs',       accent: '#34d399', compact: true },
+        tempo:     { x: colX[5], y: rowY(2), w: lgtmW, h: lgtmH, title: 'TEMPO',     sub: 'Traces',     accent: '#a78bfa', compact: true },
+        pyroscope: { x: colX[5], y: rowY(3), w: lgtmW, h: lgtmH, title: 'PYROSCOPE', sub: 'Profiles',   accent: '#ec4899', compact: true },
+        grafana:   { x: colX[5], y: rowY(4), w: lgtmW, h: lgtmH, title: 'GRAFANA',   sub: 'Dash / SLO', accent: '#facc15', compact: true },
       },
     };
   }
@@ -108,7 +116,7 @@ export class AlloyOpsRenderer {
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-    // 1. Grafana Dark NOC Canvas Background + Subtle Engineering Grid
+    // 1. Dark NOC Canvas + Engineering Grid
     const bg = ctx.createLinearGradient(0, 0, 0, H);
     bg.addColorStop(0, '#0b0e14');
     bg.addColorStop(1, '#111622');
@@ -122,58 +130,69 @@ export class AlloyOpsRenderer {
     for (let y = 0; y < topH; y += 28) { ctx.moveTo(0, y + 0.5); ctx.lineTo(W, y + 0.5); }
     ctx.stroke();
 
-    // Tier Column Labels along top
+    // Tier Column Headers
     const tierTags = [
-      { x: boxes.workload.x,  t: '1 · WORKLOADS' },
-      { x: boxes.collector.x, t: '2 · COLLECTOR ALLOY' },
-      { x: boxes.nginx.x,     t: '3 · NGINX PROXY' },
-      { x: boxes.gateway.x,   t: '4 · GATEWAY ALLOY' },
-      { x: boxes.ingester.x,  t: '5 · INGESTING ALLOY' },
-      { x: boxes.mimir.x,     t: '6 · LGTM STACK' },
+      { x: boxes.workload.x,  t: '0 · WORKLOADS' },
+      { x: boxes.collector.x, t: '1 · EDGE COLLECTOR' },
+      { x: boxes.nginx.x,     t: '2 · PROXY / LB' },
+      { x: boxes.gateway.x,   t: '3 · GATEWAY POOL' },
+      { x: boxes.ingester.x,  t: '4 · EXPORTER / WAL' },
+      { x: boxes.mimir.x,     t: '5 · LGTM + PYROSCOPE' },
     ];
-    ctx.font = '800 10px ui-monospace, monospace';
+    ctx.font = '800 9.5px ui-monospace, monospace';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#64748b';
     for (const tg of tierTags) {
-      ctx.fillText(tg.t, tg.x, 18);
+      ctx.fillText(tg.t, tg.x, 17);
     }
 
-    // Active Chaos / Incident Event Banner in top-center
+    // Active Chaos / Incident Event Banner (or Stability Hold Banner)
     if (sim.metrics.activeEventLabel) {
       const pulse = 0.72 + 0.28 * Math.sin(sim.time * 7);
-      const txt = `⚠ ACTIVE ANOMALY: ${sim.metrics.activeEventLabel}`;
-      ctx.font = '800 11px ui-monospace, monospace';
+      const txt = `ACTIVE ANOMALY: ${sim.metrics.activeEventLabel}`;
+      ctx.font = '800 10.5px ui-monospace, monospace';
       const bw = Math.min(W - 40, ctx.measureText(txt).width + 26);
       ctx.fillStyle = `rgba(244, 63, 94, ${0.18 * pulse})`;
       ctx.strokeStyle = `rgba(244, 63, 94, ${0.78 * pulse})`;
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.roundRect(W / 2 - bw / 2, 26, bw, 22, 6);
+      ctx.roundRect(W / 2 - bw / 2, 24, bw, 21, 6);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#fda4af';
-      ctx.fillText(txt, W / 2, 41);
+      ctx.fillText(txt, W / 2, 38);
     } else if (!sim.scenario?.sandbox && !sim.scenario?.endless && sim.greenHoldSec > 0.2) {
       const pct = Math.min(1, sim.greenHoldSec / Math.max(1, sim.scenario.holdSec));
-      const txt = `✓ SLO HEALTHY — HOLDING STABILITY ${(pct * 100).toFixed(0)}% (${sim.greenHoldSec.toFixed(1)}s / ${sim.scenario.holdSec}s)`;
-      ctx.font = '800 11px ui-monospace, monospace';
+      const txt = `SLO HEALTHY - HOLDING STABILITY ${(pct * 100).toFixed(0)}% (${sim.greenHoldSec.toFixed(1)}s / ${sim.scenario.holdSec}s)`;
+      ctx.font = '800 10.5px ui-monospace, monospace';
       const bw = Math.min(W - 40, ctx.measureText(txt).width + 26);
       ctx.fillStyle = 'rgba(34, 197, 94, 0.16)';
       ctx.strokeStyle = 'rgba(34, 197, 94, 0.75)';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.roundRect(W / 2 - bw / 2, 26, bw, 22, 6);
+      ctx.roundRect(W / 2 - bw / 2, 24, bw, 21, 6);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#86efac';
-      ctx.fillText(txt, W / 2, 41);
+      ctx.fillText(txt, W / 2, 38);
     }
 
-    // Signal Legend (bottom-left of topology area)
-    this._drawLegend(ctx, 14, topH - 12);
+    // Signal Legend
+    this._drawLegend(ctx, 14, topH - 10);
 
-    // 2. Pipeline Connection Pipes (Bezier curves)
-    for (const [aId, bId] of LINKS) {
+    // 2. Dynamic Connection Pipes (follows active non-bypassed topology chain!)
+    const activeChain = sim.getActiveChain ? sim.getActiveChain() : ['workload', 'collector', 'nginx', 'gateway', 'ingester'];
+    const dynLinks = [];
+    for (let i = 0; i < activeChain.length - 1; i++) {
+      dynLinks.push([activeChain[i], activeChain[i + 1]]);
+    }
+    const lastStage = activeChain[activeChain.length - 1];
+    for (const bId of ['mimir', 'loki', 'tempo', 'pyroscope']) {
+      dynLinks.push([lastStage, bId]);
+      dynLinks.push([bId, 'grafana']);
+    }
+
+    for (const [aId, bId] of dynLinks) {
       const a = boxes[aId];
       const b = boxes[bId];
       const isQueryLink = bId === 'grafana';
@@ -184,18 +203,27 @@ export class AlloyOpsRenderer {
 
       const nodeB = sim.nodes[bId];
       const nodeA = sim.nodes[aId];
-      const bad = nodeA?.health === 'crit' || nodeB?.health === 'crit';
+      const isPyroDisabled = (aId === 'pyroscope' || bId === 'pyroscope') && sim.topology.collector && !sim.cfg.collector.profilesEnabled;
+      const bad = !isPyroDisabled && (nodeA?.health === 'crit' || nodeB?.health === 'crit');
+      const isJump = !isQueryLink && (bx - ax) > (W * 0.14);
 
       ctx.save();
-      ctx.strokeStyle = isQueryLink
-        ? 'rgba(250, 204, 21, 0.24)'
-        : (bad ? 'rgba(244, 63, 94, 0.36)' : 'rgba(148, 163, 184, 0.22)');
-      ctx.lineWidth = isQueryLink ? 1.5 : 3.2;
-      if (isQueryLink) ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = isPyroDisabled
+        ? 'rgba(100, 116, 139, 0.16)'
+        : (isQueryLink
+          ? 'rgba(250, 204, 21, 0.20)'
+          : (bad ? 'rgba(244, 63, 94, 0.36)' : (isJump ? 'rgba(56, 189, 248, 0.42)' : 'rgba(148, 163, 184, 0.22)')));
+      ctx.lineWidth = isPyroDisabled ? 1.2 : (isQueryLink ? 1.3 : (isJump ? 2.6 : 3.0));
+      if (isQueryLink || isJump || isPyroDisabled) ctx.setLineDash(isQueryLink || isPyroDisabled ? [4, 4] : [7, 4]);
       ctx.beginPath();
       if (isQueryLink) {
         ctx.moveTo(a.x + a.w * 0.36, a.y + a.h * 0.5);
         ctx.lineTo(b.x + b.w * 0.36, b.y - b.h * 0.5);
+      } else if (isJump) {
+        const mx = (ax + bx) / 2;
+        const lift = Math.min(a.y, b.y) - a.h * 0.68;
+        ctx.moveTo(ax, ay);
+        ctx.quadraticCurveTo(mx, lift, bx, by);
       } else {
         const mx = (ax + bx) / 2;
         ctx.moveTo(ax, ay);
@@ -205,7 +233,7 @@ export class AlloyOpsRenderer {
       ctx.restore();
     }
 
-    // 3. Retry-Storm Feedback Loop Arcs (LGTM -> Ingester)
+    // 3. Retry-Storm Feedback Arcs (LGTM -> Ingester)
     for (const arc of sim.retryArcs) {
       const ing = boxes.ingester;
       const mim = boxes.mimir;
@@ -217,12 +245,12 @@ export class AlloyOpsRenderer {
       ctx.lineDashOffset = -sim.time * 55;
       ctx.beginPath();
       ctx.moveTo(mim.x - mim.w / 2, mim.y);
-      ctx.quadraticCurveTo((ing.x + mim.x) / 2, Math.min(ing.y, mim.y) - 68, ing.x + ing.w * 0.25, ing.y - ing.h / 2);
+      ctx.quadraticCurveTo((ing.x + mim.x) / 2, Math.min(ing.y, mim.y) - 62, ing.x + ing.w * 0.25, ing.y - ing.h / 2);
       ctx.stroke();
       ctx.restore();
     }
 
-    // 4. Animated Color-Coded Telemetry Packets (Metrics / Logs / Traces)
+    // 4. Animated 4-Signal Telemetry Packets
     for (const p of sim.packets) {
       const a = boxes[p.from];
       const b = boxes[p.to];
@@ -238,23 +266,29 @@ export class AlloyOpsRenderer {
         const by = b.y + p.lane * 0.35;
         const mx = (ax + bx) / 2;
         const u = 1 - p.t;
-        px = u * u * u * ax + 3 * u * u * p.t * mx + 3 * u * p.t * p.t * mx + p.t * p.t * p.t * bx;
-        py = u * u * u * ay + 3 * u * u * p.t * ay + 3 * u * p.t * p.t * by + p.t * p.t * p.t * by;
+        if ((bx - ax) > (W * 0.14)) {
+          const lift = Math.min(a.y, b.y) - a.h * 0.68 + p.lane * 0.4;
+          px = u * u * ax + 2 * u * p.t * mx + p.t * p.t * bx;
+          py = u * u * ay + 2 * u * p.t * lift + p.t * p.t * by;
+        } else {
+          px = u * u * u * ax + 3 * u * u * p.t * mx + 3 * u * p.t * p.t * mx + p.t * p.t * p.t * bx;
+          py = u * u * u * ay + 3 * u * u * p.t * ay + 3 * u * p.t * p.t * by + p.t * p.t * p.t * by;
+        }
       }
       const col = SIG_COLORS[p.kind] || '#38bdf8';
       ctx.fillStyle = col;
       ctx.beginPath();
-      ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+      ctx.arc(px, py, 3.1, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#ffffff';
       ctx.globalAlpha = 0.7;
       ctx.beginPath();
-      ctx.arc(px, py, 1.3, 0, Math.PI * 2);
+      ctx.arc(px, py, 1.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
     }
 
-    // 5. Render All 9 Interactive Nodes
+    // 5. Render All 10 Interactive Nodes
     for (const [id, box] of Object.entries(boxes)) {
       const node = sim.nodes[id];
       const selected = ui.selectedNode === id;
@@ -277,7 +311,7 @@ export class AlloyOpsRenderer {
       ctx.fill();
     }
 
-    // 7. Bottom Grafana-Style Live Sparklines Bar
+    // 7. Bottom Grafana-Style Live Sparklines
     this._drawSparklinePanelBar(ctx, sim, 0, topH + 4, W, H - topH - 6);
 
     ctx.restore();
@@ -285,24 +319,25 @@ export class AlloyOpsRenderer {
 
   _drawLegend(ctx, x, y) {
     const items = [
-      { col: SIG_COLORS.m, label: 'Metrics (Prom/Mimir)' },
-      { col: SIG_COLORS.l, label: 'Logs (Loki)' },
-      { col: SIG_COLORS.t, label: 'Traces (Tempo)' },
+      { col: SIG_COLORS.m, label: 'Metrics' },
+      { col: SIG_COLORS.l, label: 'Logs' },
+      { col: SIG_COLORS.t, label: 'Traces' },
+      { col: SIG_COLORS.p, label: 'Profiles' },
       { col: '#facc15',    label: 'Retries' },
       { col: '#f43f5e',    label: 'Drops / OOM' },
     ];
     ctx.save();
-    ctx.font = '700 10px ui-monospace, monospace';
+    ctx.font = '700 9.5px ui-monospace, monospace';
     ctx.textAlign = 'left';
     let cx = x;
     for (const it of items) {
       ctx.fillStyle = it.col;
       ctx.beginPath();
-      ctx.arc(cx + 4, y - 3, 3.4, 0, Math.PI * 2);
+      ctx.arc(cx + 4, y - 3, 3.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#94a3b8';
-      ctx.fillText(it.label, cx + 12, y);
-      cx += ctx.measureText(it.label).width + 24;
+      ctx.fillText(it.label, cx + 11, y);
+      cx += ctx.measureText(it.label).width + 20;
     }
     ctx.restore();
   }
@@ -312,16 +347,18 @@ export class AlloyOpsRenderer {
     const y = box.y - box.h / 2;
     const hCol = HEALTH_COLORS[node.health] || '#22c55e';
     const isOom = node.oomTimer > 0;
+    const isGrpc = sim.cfg.collector.protocol === 'otlp_grpc';
+    const isBypassed = (id in (sim.topology || {})) && !sim.topology[id];
 
     ctx.save();
-
-    // Selection / Critical Pulse Glow
-    if (selected || node.health === 'crit') {
+    if (isBypassed) {
+      ctx.globalAlpha = selected ? 0.65 : 0.30;
+    }
+    if (!isBypassed && (selected || node.health === 'crit')) {
       ctx.shadowColor = selected ? '#38bdf8' : '#f43f5e';
       ctx.shadowBlur = selected ? 18 : (12 + Math.sin(sim.time * 9) * 6);
     }
 
-    // Card Shell
     ctx.fillStyle = isOom ? 'rgba(127, 29, 29, 0.85)' : (hovered ? '#182135' : '#131a2a');
     ctx.strokeStyle = selected ? '#38bdf8' : (node.health === 'crit' ? '#f43f5e' : (node.health === 'warn' ? '#f59e0b' : 'rgba(148, 163, 184, 0.3)'));
     ctx.lineWidth = selected ? 2.6 : (node.health === 'ok' ? 1.5 : 2.2);
@@ -331,7 +368,7 @@ export class AlloyOpsRenderer {
     ctx.stroke();
     ctx.shadowBlur = 0;
 
-    // Top Colored Accent Strip
+    // Top Accent Strip
     ctx.fillStyle = box.accent;
     ctx.beginPath();
     ctx.roundRect(x + 1, y + 1, box.w - 2, 5, [10, 10, 0, 0]);
@@ -344,82 +381,126 @@ export class AlloyOpsRenderer {
     ctx.fill();
 
     ctx.fillStyle = '#f8fafc';
-    ctx.font = '900 11px ui-monospace, monospace';
+    ctx.font = '900 10.5px ui-monospace, monospace';
     ctx.textAlign = 'left';
     ctx.fillText(box.title, x + 22, y + 23);
 
     ctx.fillStyle = '#64748b';
-    ctx.font = '700 9px ui-monospace, monospace';
-    ctx.fillText(box.sub, x + 10, y + 35);
+    ctx.font = '700 8.5px ui-monospace, monospace';
+    const dynSub = id === 'nginx'
+      ? (sim.cfg.nginx.proxyMode === 'l4_tcp' ? 'L4 TCP Stream' : (isGrpc ? 'L7 HTTP/2 gRPC' : 'L7 OTLP/HTTP'))
+      : (id === 'collector' ? (isGrpc ? 'OTLP/gRPC :4317' : 'OTLP/HTTP :4318') : box.sub);
+    ctx.fillText(dynSub, x + 10, y + 35);
 
-    // Replica / Worker pill top-right
+    // Replica / Worker Pill Top-Right
     let repTxt = '';
-    if (id === 'collector') repTxt = `×${sim.cfg.collector.replicas}`;
+    if (id === 'collector') repTxt = `x${sim.cfg.collector.replicas}`;
     else if (id === 'nginx') repTxt = `${sim.cfg.nginx.workers}w`;
-    else if (id === 'gateway') repTxt = `×${sim.cfg.gateway.replicas}`;
-    else if (id === 'ingester') repTxt = `×${sim.cfg.ingester.replicas}`;
+    else if (id === 'gateway') repTxt = `x${sim.cfg.gateway.replicas}`;
+    else if (id === 'ingester') repTxt = `x${sim.cfg.ingester.replicas}`;
+    else if (id === 'workload') repTxt = `${sim.labWorkload.services}s`;
     if (repTxt) {
       ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
       ctx.beginPath();
-      ctx.roundRect(x + box.w - 30, y + 11, 24, 15, 4);
+      ctx.roundRect(x + box.w - 31, y + 11, 25, 15, 4);
       ctx.fill();
       ctx.fillStyle = '#7dd3fc';
-      ctx.font = '800 9.5px ui-monospace, monospace';
+      ctx.font = '800 9px ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(repTxt, x + box.w - 18, y + 22);
+      ctx.fillText(repTxt, x + box.w - 18.5, y + 22);
     }
 
-    // Node-Specific Live Bars & Metrics
     const bx = x + 10;
     const bw = box.w - 20;
-    let cy = y + 48;
+    let cy = y + 46;
 
     if (id === 'workload') {
       const rows = [
         ['MTR', `${(sim.metrics.inMetrics / 1000).toFixed(1)}k/s`, SIG_COLORS.m],
         ['LOG', `${(sim.metrics.inLogs / 1000).toFixed(1)}k/s`, SIG_COLORS.l],
         ['TRC', `${(sim.metrics.inTraces / 1000).toFixed(1)}k/s`, SIG_COLORS.t],
+        ['PRF', `${(sim.metrics.inProfiles / 1000).toFixed(1)}k/s`, SIG_COLORS.p],
       ];
       for (const [lbl, val, col] of rows) {
         ctx.fillStyle = col;
-        ctx.font = '800 9.5px ui-monospace, monospace';
+        ctx.font = '800 9px ui-monospace, monospace';
         ctx.textAlign = 'left';
         ctx.fillText(lbl, bx, cy + 8);
         ctx.fillStyle = '#e2e8f0';
         ctx.textAlign = 'right';
         ctx.fillText(val, bx + bw, cy + 8);
-        cy += 17;
+        cy += 15;
       }
-      ctx.fillStyle = '#64748b';
-      ctx.font = '700 8.5px ui-monospace, monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText(`Scrape: ${sim.cfg.collector.scrapeInterval}s`, bx, y + box.h - 10);
+      const wChips = [
+        sim.labWorkload.histogramMode === 'explicit_15' ? '15-BKT!' : 'EXP-H',
+        `x${sim.labWorkload.cardMult.toFixed(1)}`,
+        sim.labWorkload.piiEnabled ? 'PII!' : sim.labWorkload.pattern.slice(0, 4).toUpperCase(),
+      ];
+      this._drawChips(ctx, bx, y + box.h - 19, bw, wChips);
     } else if (id === 'nginx') {
       this._drawBar(ctx, bx, cy, bw, 'LOAD', node.load, node.load > 0.9 ? '#f43f5e' : '#22c55e');
       cy += 22;
       ctx.fillStyle = '#94a3b8';
-      ctx.font = '700 9.5px ui-monospace, monospace';
+      ctx.font = '700 9px ui-monospace, monospace';
       ctx.textAlign = 'left';
-      ctx.fillText(`RPS`, bx, cy + 8);
+      ctx.fillText('RPS', bx, cy + 8);
       ctx.fillStyle = '#f8fafc';
       ctx.textAlign = 'right';
       ctx.fillText(`${sim.metrics.nginxRps}/s`, bx + bw, cy + 8);
       cy += 15;
+      const maxMb = isGrpc ? sim.cfg.nginx.grpcMaxRecvMb : sim.cfg.nginx.clientMaxBodyMb;
       ctx.fillStyle = '#94a3b8';
       ctx.textAlign = 'left';
-      ctx.fillText(`BATCH`, bx, cy + 8);
-      ctx.fillStyle = sim.metrics.batchPayloadMb > sim.cfg.nginx.clientMaxBodyMb ? '#f43f5e' : '#7dd3fc';
+      ctx.fillText(isGrpc ? 'MSG' : 'BATCH', bx, cy + 8);
+      ctx.fillStyle = sim.metrics.batchPayloadMb > maxMb ? '#f43f5e' : '#7dd3fc';
       ctx.textAlign = 'right';
-      ctx.fillText(`${sim.metrics.batchPayloadMb.toFixed(1)}/${sim.cfg.nginx.clientMaxBodyMb}M`, bx + bw, cy + 8);
+      ctx.fillText(`${sim.metrics.batchPayloadMb.toFixed(1)}/${maxMb}M`, bx + bw, cy + 8);
 
       const chips = [
+        sim.cfg.nginx.proxyMode === 'l4_tcp' ? (isGrpc ? 'L4-PIN!' : 'L4') : 'L7',
         sim.cfg.nginx.keepalive ? 'KA' : 'NO-KA',
-        sim.cfg.nginx.lbAlgo === 'consistent_hash' ? 'HASH' : (sim.cfg.nginx.lbAlgo === 'least_conn' ? 'LC' : 'RR'),
-        `${sim.cfg.nginx.proxyReadTimeoutS}s`,
+        sim.cfg.nginx.tenantHostHeader ? (sim.cfg.nginx.proxyMode === 'l4_tcp' ? 'ORG!' : 'ORG') : (sim.cfg.nginx.lbAlgo === 'consistent_hash' ? 'HASH' : (sim.cfg.nginx.lbAlgo === 'least_conn' ? 'LC' : 'RR')),
       ];
       this._drawChips(ctx, bx, y + box.h - 19, bw, chips);
+    } else if (id === 'gateway') {
+      // Gateway shows RAM + Queue + LIVE Per-Pod Load Distribution Bars (dramatically visualizes HTTP/2 Pinning!)
+      this._drawBar(ctx, bx, cy, bw, 'RAM', node.mem, node.mem > 0.9 ? '#f43f5e' : (node.mem > 0.72 ? '#f59e0b' : '#38bdf8'));
+      cy += 22;
+      this._drawBar(ctx, bx, cy, bw, 'QUE', node.queue / Math.max(1, node.queueCap), (node.queue / Math.max(1, node.queueCap)) > 0.8 ? '#f43f5e' : '#22d3ee');
+      cy += 22;
+
+      // Per-Pod Skew Mini-Bars
+      const pods = node.podLoads || [];
+      if (pods.length > 0) {
+        ctx.fillStyle = node.pinned ? '#fda4af' : '#94a3b8';
+        ctx.font = '700 8px ui-monospace, monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(node.pinned ? 'POD SKEW (H2 PIN!)' : 'POD LOAD BALANCE', bx, cy + 7);
+        const barTop = cy + 10;
+        const barH = 14;
+        const gap = 3;
+        const pw = Math.max(8, (bw - gap * (pods.length - 1)) / pods.length);
+        for (let i = 0; i < pods.length; i++) {
+          const px = bx + i * (pw + gap);
+          const frac = Math.max(0.06, Math.min(1, pods[i]));
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.95)';
+          ctx.fillRect(px, barTop, pw, barH);
+          ctx.fillStyle = pods[i] > 0.9 ? '#f43f5e' : (pods[i] > 0.65 ? '#f59e0b' : '#a78bfa');
+          const fh = Math.max(2, barH * frac);
+          ctx.fillRect(px, barTop + barH - fh, pw, fh);
+        }
+      }
+
+      const chips = [
+        sim.cfg.gateway.clustering ? 'CLUST' : 'SOLO',
+        sim.cfg.gateway.tailSampling ? 'TAIL' : '',
+        sim.cfg.gateway.spanMetrics ? (node.spanMetricsBias ? 'BIAS!' : '+RED') : '',
+        sim.cfg.gateway.serviceGraph ? '+SG' : '',
+        sim.cfg.gateway.redactPii ? 'PII' : '',
+      ].filter(Boolean);
+      this._drawChips(ctx, bx, y + box.h - 19, bw, chips);
     } else {
-      // Alloy Tiers (Collector / Gateway / Ingester): RAM + WAL/Queue Bars + Config Chips!
+      // Collector / Ingester: RAM + WAL/Queue + Detail + Chips
       this._drawBar(ctx, bx, cy, bw, 'RAM', node.mem, node.mem > 0.9 ? '#f43f5e' : (node.mem > 0.72 ? '#f59e0b' : '#38bdf8'));
       cy += 22;
       const qFrac = node.queue / Math.max(1, node.queueCap);
@@ -431,37 +512,66 @@ export class AlloyOpsRenderer {
         ctx.fillStyle = node.retryAmp > 1.7 ? '#fb7185' : '#fde047';
         ctx.font = '800 9px ui-monospace, monospace';
         ctx.textAlign = 'left';
-        ctx.fillText(`RETRY ×${node.retryAmp.toFixed(1)}`, bx, cy + 7);
+        ctx.fillText(`RETRY x${node.retryAmp.toFixed(1)}`, bx, cy + 8);
       } else {
         ctx.fillStyle = '#94a3b8';
-        ctx.font = '700 9px ui-monospace, monospace';
+        ctx.font = '700 8.5px ui-monospace, monospace';
         ctx.textAlign = 'left';
-        ctx.fillText(id === 'collector' ? `COMP: ${sim.cfg.collector.compression.toUpperCase()}` : (id === 'gateway' ? (sim.cfg.gateway.tailSampling ? `TAIL ${sim.cfg.gateway.samplePct}%` : 'ALL SPANS') : `SHARDS: ${sim.cfg.ingester.maxShards}`), bx, cy + 7);
+        ctx.fillText(
+          id === 'collector'
+            ? `${sim.cfg.collector.compression.toUpperCase()} · MAX ${sim.cfg.collector.batchMaxSize || 'INF'}`
+            : `SHARDS: ${sim.cfg.ingester.maxShards} · ${sim.cfg.ingester.temporality.slice(0, 3).toUpperCase()}`,
+          bx, cy + 8
+        );
       }
 
       const chips = id === 'collector'
-        ? [sim.cfg.collector.memoryLimiter ? 'MEM' : '!MEM', sim.cfg.collector.dropHighCard ? 'CARD' : '', sim.cfg.collector.dropDebugLogs ? '-DBG' : ''].filter(Boolean)
-        : id === 'gateway'
-          ? [sim.cfg.gateway.clustering ? 'CLUST' : 'SOLO', sim.cfg.gateway.dropHighCard ? 'CARD' : '', sim.cfg.gateway.tailSampling ? 'TAIL' : ''].filter(Boolean)
-          : [sim.cfg.ingester.retryBackoff === 'exponential' ? 'EXP' : 'AGG!', sim.cfg.ingester.retryJitter ? 'JIT' : '!JIT', sim.cfg.ingester.memoryLimiter ? 'MEM' : '!MEM'];
+        ? [
+            sim.cfg.collector.memoryLimiter ? (sim.cfg.collector.memLimiterFirst ? 'MEM' : '!ORD') : '!MEM',
+            !sim.cfg.collector.profilesEnabled ? 'NO-P' : '',
+            sim.cfg.collector.headSamplePct < 100 ? `HS${sim.cfg.collector.headSamplePct}!` : '',
+            sim.cfg.collector.loadBalanceExporter ? 'LB' : '',
+            sim.cfg.collector.dropHighCard ? 'CARD' : '',
+            sim.cfg.collector.redactPii ? 'PII' : '',
+          ].filter(Boolean)
+        : [
+            sim.cfg.ingester.retryBackoff === 'exponential' ? 'EXP' : 'AGG!',
+            sim.cfg.ingester.lokiWal ? 'LWAL' : '!LWAL',
+            sim.cfg.ingester.retryJitter ? 'JIT' : '!JIT',
+          ];
       this._drawChips(ctx, bx, y + box.h - 19, bw, chips);
     }
 
-    // Floating Error / OOM Badge above Node
+    if (isBypassed) {
+      ctx.globalAlpha = 0.95;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(box.x - 36, box.y - 10, 72, 20, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '900 9.5px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('BYPASSED', box.x, box.y + 3.5);
+    }
+
+    // Floating Error / OOM Badge
     if (node.errCode) {
-      const badge = isOom ? `💀 OOM (${node.oomTimer.toFixed(1)}s)` : `⚠ ${node.errCode}`;
-      ctx.font = '900 10px ui-monospace, monospace';
+      const badge = isOom ? `OOM (${node.oomTimer.toFixed(1)}s)` : node.errCode;
+      ctx.font = '900 9.5px ui-monospace, monospace';
       const tw = ctx.measureText(badge).width + 14;
       ctx.fillStyle = '#9f1239';
       ctx.strokeStyle = '#fb7185';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.roundRect(box.x - tw / 2, y - 22, tw, 18, 5);
+      ctx.roundRect(box.x - tw / 2, y - 21, tw, 17, 5);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
-      ctx.fillText(badge, box.x, y - 9.5);
+      ctx.fillText(badge, box.x, y - 9);
     }
 
     ctx.restore();
@@ -473,7 +583,9 @@ export class AlloyOpsRenderer {
     const hCol = HEALTH_COLORS[node.health] || '#22c55e';
 
     ctx.save();
-    if (selected || node.health === 'crit') {
+    const isPyroOff = id === 'pyroscope' && sim.topology.collector && !sim.cfg.collector.profilesEnabled;
+    if (isPyroOff) ctx.globalAlpha = 0.52;
+    if (selected || (!isPyroOff && node.health === 'crit')) {
       ctx.shadowColor = selected ? '#38bdf8' : '#f43f5e';
       ctx.shadowBlur = selected ? 14 : 10;
     }
@@ -481,7 +593,7 @@ export class AlloyOpsRenderer {
     ctx.strokeStyle = selected ? '#38bdf8' : (node.health === 'crit' ? '#f43f5e' : (node.health === 'warn' ? '#f59e0b' : 'rgba(148, 163, 184, 0.32)'));
     ctx.lineWidth = selected ? 2.4 : 1.5;
     ctx.beginPath();
-    ctx.roundRect(x, y, box.w, box.h, 9);
+    ctx.roundRect(x, y, box.w, box.h, 8);
     ctx.fill();
     ctx.stroke();
     ctx.shadowBlur = 0;
@@ -489,56 +601,65 @@ export class AlloyOpsRenderer {
     // Left accent bar
     ctx.fillStyle = box.accent;
     ctx.beginPath();
-    ctx.roundRect(x + 1, y + 1, 4.5, box.h - 2, [8, 0, 0, 8]);
+    ctx.roundRect(x + 1, y + 1, 4, box.h - 2, [7, 0, 0, 7]);
     ctx.fill();
 
     // Title + Dot
     ctx.fillStyle = hCol;
     ctx.beginPath();
-    ctx.arc(x + 15, y + 16, 3.8, 0, Math.PI * 2);
+    ctx.arc(x + 13, y + 14, 3.4, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = '#f8fafc';
-    ctx.font = '900 10.5px ui-monospace, monospace';
+    ctx.font = '900 9.5px ui-monospace, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(box.title, x + 23, y + 19);
+    ctx.fillText(box.title, x + 21, y + 17);
 
-    // Key live telemetry value inside compact card
-    ctx.font = '800 9.5px ui-monospace, monospace';
+    ctx.font = '800 8.8px ui-monospace, monospace';
     if (id === 'mimir') {
       const serK = (sim.metrics.activeSeries / 1000).toFixed(0);
       const maxK = (sim.lgtm.mimirMaxSeries / 1000).toFixed(0);
       ctx.fillStyle = sim.metrics.activeSeries > sim.lgtm.mimirMaxSeries ? '#fb7185' : '#fdba74';
-      ctx.fillText(`SER ${serK}k/${maxK}k`, x + 12, y + 35);
-      this._drawSlimBar(ctx, x + 12, y + box.h - 11, box.w - 20, node.load, node.load > 0.92 ? '#f43f5e' : '#f97316');
+      ctx.fillText(`SER ${serK}k/${maxK}k`, x + 11, y + 31);
+      this._drawSlimBar(ctx, x + 11, y + box.h - 9, box.w - 18, node.load, node.load > 0.92 ? '#f43f5e' : '#f97316');
     } else if (id === 'loki') {
       const strK = (sim.metrics.activeStreams / 1000).toFixed(1);
       ctx.fillStyle = sim.metrics.activeStreams > sim.lgtm.lokiMaxStreams ? '#fb7185' : '#6ee7b7';
-      ctx.fillText(`STR ${strK}k · ${(sim.metrics.outLogs / 1000).toFixed(1)}k/s`, x + 12, y + 35);
-      this._drawSlimBar(ctx, x + 12, y + box.h - 11, box.w - 20, node.load, node.load > 0.92 ? '#f43f5e' : '#34d399');
+      ctx.fillText(`${strK}k str · ${sim.metrics.lokiMbSec.toFixed(1)}M/s`, x + 11, y + 31);
+      this._drawSlimBar(ctx, x + 11, y + box.h - 9, box.w - 18, node.load, node.load > 0.92 ? '#f43f5e' : '#34d399');
     } else if (id === 'tempo') {
       ctx.fillStyle = node.load > 0.95 ? '#fb7185' : '#c4b5fd';
-      ctx.fillText(`${(sim.metrics.outTraces / 1000).toFixed(1)}k / ${(sim.lgtm.tempoMaxSpans / 1000).toFixed(0)}k sp/s`, x + 12, y + 35);
-      this._drawSlimBar(ctx, x + 12, y + box.h - 11, box.w - 20, node.load, node.load > 0.92 ? '#f43f5e' : '#a78bfa');
+      ctx.fillText(`${(sim.metrics.outTraces / 1000).toFixed(1)}k/${(sim.lgtm.tempoMaxSpans / 1000).toFixed(0)}k sp/s`, x + 11, y + 31);
+      this._drawSlimBar(ctx, x + 11, y + box.h - 9, box.w - 18, node.load, node.load > 0.92 ? '#f43f5e' : '#a78bfa');
+    } else if (id === 'pyroscope') {
+      if (isPyroOff) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText('OFF (AT COL)', x + 11, y + 31);
+        this._drawSlimBar(ctx, x + 11, y + box.h - 9, box.w - 18, 0, '#64748b');
+      } else {
+        ctx.fillStyle = node.load > 0.95 ? '#fb7185' : '#f9a8d4';
+        ctx.fillText(`${(sim.metrics.outProfiles / 1000).toFixed(1)}k/${(sim.lgtm.pyroscopeMaxSamples / 1000).toFixed(0)}k sm/s`, x + 11, y + 31);
+        this._drawSlimBar(ctx, x + 11, y + box.h - 9, box.w - 18, node.load, node.load > 0.92 ? '#f43f5e' : '#ec4899');
+      }
     } else if (id === 'grafana') {
       ctx.fillStyle = sim.metrics.slo >= 95 ? '#4ade80' : (sim.metrics.slo >= 82 ? '#facc15' : '#fb7185');
-      ctx.font = '900 11px ui-monospace, monospace';
-      ctx.fillText(`SLO ${sim.metrics.slo.toFixed(1)}%`, x + 12, y + 36);
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '700 8.5px ui-monospace, monospace';
-      ctx.fillText(`ERR VIS ${sim.metrics.errVis.toFixed(0)}%`, x + 12, y + box.h - 8);
+      ctx.font = '900 10px ui-monospace, monospace';
+      ctx.fillText(`SLO ${sim.metrics.slo.toFixed(1)}%`, x + 11, y + 31);
+      ctx.fillStyle = sim.metrics.piiLeaked ? '#fb7185' : '#94a3b8';
+      ctx.font = '700 8px ui-monospace, monospace';
+      ctx.fillText(sim.metrics.piiLeaked ? 'PII LEAK!' : `ERR VIS ${sim.metrics.errVis.toFixed(0)}%`, x + 11, y + box.h - 6);
     }
 
     if (node.errCode) {
-      ctx.font = '900 9px ui-monospace, monospace';
-      const tw = ctx.measureText(node.errCode).width + 10;
+      ctx.font = '900 8.5px ui-monospace, monospace';
+      const tw = ctx.measureText(node.errCode).width + 9;
       ctx.fillStyle = '#9f1239';
       ctx.beginPath();
-      ctx.roundRect(x + box.w - tw - 4, y + 6, tw, 14, 4);
+      ctx.roundRect(x + box.w - tw - 4, y + 5, tw, 13, 4);
       ctx.fill();
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
-      ctx.fillText(node.errCode, x + box.w - tw / 2 - 4, y + 16);
+      ctx.fillText(node.errCode, x + box.w - tw / 2 - 4, y + 14.5);
     }
 
     ctx.restore();
@@ -570,22 +691,22 @@ export class AlloyOpsRenderer {
     const f = Math.max(0, Math.min(1, frac));
     ctx.fillStyle = 'rgba(15, 23, 42, 0.95)';
     ctx.beginPath();
-    ctx.roundRect(x, y, w, 5, 2.5);
+    ctx.roundRect(x, y, w, 4.5, 2.5);
     ctx.fill();
     if (f > 0.01) {
       ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.roundRect(x, y, Math.max(4, w * f), 5, 2.5);
+      ctx.roundRect(x, y, Math.max(4, w * f), 4.5, 2.5);
       ctx.fill();
     }
   }
 
   _drawChips(ctx, x, y, w, chips) {
     let cx = x;
-    ctx.font = '800 8px ui-monospace, monospace';
+    ctx.font = '800 7.8px ui-monospace, monospace';
     for (const ch of chips) {
       const bad = ch.startsWith('!') || ch.startsWith('NO') || ch.endsWith('!');
-      const tw = ctx.measureText(ch).width + 8;
+      const tw = ctx.measureText(ch).width + 7;
       if (cx + tw > x + w + 2) break;
       ctx.fillStyle = bad ? 'rgba(244, 63, 94, 0.22)' : 'rgba(56, 189, 248, 0.14)';
       ctx.beginPath();
@@ -608,8 +729,8 @@ export class AlloyOpsRenderer {
       {
         title: 'INGEST vs DROPS',
         val: `${(sim.metrics.usefulOut / 1000).toFixed(1)}k/s`,
-        sub: `DROP ${sim.metrics.dropPct.toFixed(1)}%`,
-        subCol: sim.metrics.dropPct > 2 ? '#fb7185' : '#4ade80',
+        sub: sim.metrics.permDrops > 50 ? `PERM DROP ${(sim.metrics.permDrops / 1000).toFixed(1)}k` : `DROP ${sim.metrics.dropPct.toFixed(1)}%`,
+        subCol: sim.metrics.dropPct > 2 || sim.metrics.permDrops > 50 ? '#fb7185' : '#4ade80',
         series: [
           { data: sim.history.ingest, col: '#38bdf8', fill: 'rgba(56, 189, 248, 0.16)' },
           { data: sim.history.drops,  col: '#f43f5e', fill: 'rgba(244, 63, 94, 0.28)' },
@@ -619,7 +740,7 @@ export class AlloyOpsRenderer {
       {
         title: 'MIMIR ACTIVE SERIES',
         val: `${(sim.metrics.activeSeries / 1000).toFixed(0)}k`,
-        sub: `LIMIT ${(sim.lgtm.mimirMaxSeries / 1000).toFixed(0)}k`,
+        sub: `LIMIT ${(sim.lgtm.mimirMaxSeries / 1000).toFixed(0)}k${sim.labWorkload.histogramMode === 'explicit_15' ? ' · 15-BKT' : ''}`,
         subCol: sim.metrics.activeSeries > sim.lgtm.mimirMaxSeries ? '#fb7185' : '#fdba74',
         series: [
           { data: sim.history.series, col: '#f97316', fill: 'rgba(249, 115, 22, 0.18)' },
@@ -628,7 +749,7 @@ export class AlloyOpsRenderer {
         maxY: Math.max(sim.lgtm.mimirMaxSeries * 1.25, ...sim.history.series),
       },
       {
-        title: 'INGESTER WAL BUFFER',
+        title: 'INGESTER WAL & RETRIES',
         val: `${Math.round((sim.nodes.ingester.queue / Math.max(1, sim.nodes.ingester.queueCap)) * 100)}%`,
         sub: `RETRY ${sim.metrics.retryRps}/s`,
         subCol: sim.nodes.ingester.retryAmp > 1.6 ? '#fb7185' : '#facc15',
@@ -641,8 +762,8 @@ export class AlloyOpsRenderer {
       {
         title: 'GRAFANA SLO & p99',
         val: `${sim.metrics.slo.toFixed(1)}%`,
-        sub: `${sim.metrics.latencyMs} ms`,
-        subCol: sim.metrics.latencyMs > 2500 ? '#facc15' : '#a78bfa',
+        sub: `ERR ${sim.metrics.errVis.toFixed(0)}% · ${sim.metrics.latencyMs}ms`,
+        subCol: sim.metrics.errVis < 95 || sim.metrics.latencyMs > 2500 ? '#facc15' : '#a78bfa',
         series: [
           { data: sim.history.slo, col: '#22c55e', fill: 'rgba(34, 197, 94, 0.16)' },
         ],
@@ -665,7 +786,6 @@ export class AlloyOpsRenderer {
       ctx.fill();
       ctx.stroke();
 
-      // Header
       ctx.fillStyle = '#94a3b8';
       ctx.font = '800 9px ui-monospace, monospace';
       ctx.textAlign = 'left';
@@ -677,16 +797,14 @@ export class AlloyOpsRenderer {
       ctx.fillText(p.val, px + panelW - 8, py + 15);
 
       ctx.fillStyle = p.subCol;
-      ctx.font = '800 9px ui-monospace, monospace';
+      ctx.font = '800 8.5px ui-monospace, monospace';
       ctx.fillText(p.sub, px + panelW - 8, py + 26);
 
-      // Plot area
       const gx = px + 6;
       const gy = py + 30;
       const gw = panelW - 12;
       const gh = panelH - 36;
 
-      // Subtle horizontal grid
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
       ctx.beginPath();
       ctx.moveTo(gx, gy + gh * 0.5); ctx.lineTo(gx + gw, gy + gh * 0.5);

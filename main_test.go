@@ -180,10 +180,12 @@ func TestHealthAndEmbeddedArcadeAssets(t *testing.T) {
 		{"/games/turbo-84/js/road.js", "EndlessRoad"},
 		{"/games/turbo-84/js/audio.js", "TurboAudio"},
 		{"/games/turbo-84/js/game.js", "Turbo84Game"},
-		// Desktop Edition: Alloy Ops
+		// Desktop Edition: OTel & Alloy Ops
 		{"/games/alloy-ops/", "ALLOY OPS"},
 		{"/games/alloy-ops/styles.css", ".ops-shell"},
 		{"/games/alloy-ops/js/scenarios.js", "SCENARIOS"},
+		{"/games/alloy-ops/js/configgen.js", "generateWirePayload"},
+		{"/games/alloy-ops/js/configparser.js", "parseAndApplyConfig"},
 		{"/games/alloy-ops/js/sim.js", "AlloyPipelineSim"},
 		{"/games/alloy-ops/js/renderer.js", "AlloyOpsRenderer"},
 		{"/games/alloy-ops/js/audio.js", "AlloyAudio"},

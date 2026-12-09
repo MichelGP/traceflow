@@ -1,7 +1,12 @@
-// Alloy Ops (Desktop SRE Simulator): Interactive Grafana Alloy, NGINX & LGTM Pipeline Game!
+// OTel & Alloy Ops (Desktop SRE & OpenTelemetry Pipeline Simulator)
+// Full 4-signal live influx/cardinality control deck, swappable pipeline topologies,
+// multi-standard OTel Collector YAML (v0.120+ / v0.100) + Grafana Alloy (v1.9+ Multi-WAL / v1.2)
+// export & browser-local config importer/linter, NGINX X-Scope-OrgID, live OTLP Wire JSON probe,
+// 12 guided SRE incidents, Endless On-Call, and ?mode=lab shortcut.
 
 import { AlloyAudio } from './audio.js';
-import { SCENARIOS } from './scenarios.js';
+import { SCENARIOS, LAB_PRESETS, CONFIG_STANDARDS, TOPOLOGY_PRESETS } from './scenarios.js';
+import { SAMPLE_IMPORT_CONFIGS } from './configparser.js';
 import { AlloyPipelineSim } from './sim.js';
 import { AlloyOpsRenderer } from './renderer.js';
 import { trackEvent, initGameTelemetry } from '../../../js/telemetry.js';
@@ -13,15 +18,16 @@ const LOCAL_SCORES_KEY = 'traceflow-arcade:scores:alloy-ops';
 const PROGRESS_KEY = 'traceflow-alloy-ops:campaign:v1';
 
 const NODE_META = {
-  workload:  { title: 'WORKLOAD PRODUCERS', sub: 'K8s Pods · Prometheus Scrape & OTLP Push' },
-  collector: { title: 'COLLECTOR ALLOY',    sub: 'alloy-collector · Edge DaemonSet' },
-  nginx:     { title: 'NGINX FRONT PROXY',  sub: 'nginx-ingress · TLS & Rate Limit' },
-  gateway:   { title: 'GATEWAY ALLOY',      sub: 'alloy-gateway · Cluster & Sampling' },
-  ingester:  { title: 'INGESTING ALLOY',    sub: 'alloy-ingester · WAL, Shards & Retries' },
-  mimir:     { title: 'GRAFANA MIMIR',      sub: 'LGTM Metrics · Active Series & Rate Limits' },
-  loki:      { title: 'GRAFANA LOKI',       sub: 'LGTM Logs · MB/s & Stream Cardinality' },
-  tempo:     { title: 'GRAFANA TEMPO',      sub: 'LGTM Traces · Span Distributor' },
-  grafana:   { title: 'GRAFANA SLO ENGINE', sub: 'Dashboards · Alerts · Error Visibility' },
+  workload:  { title: 'WORKLOAD INFLUX',    sub: '4 OTel Signals · Cardinality & Shape' },
+  collector: { title: 'EDGE COLLECTOR',     sub: 'otelcol-agent · DaemonSet / Sidecar' },
+  nginx:     { title: 'PROXY / LOAD BAL.',  sub: 'NGINX · L4 TCP vs L7 HTTP/gRPC' },
+  gateway:   { title: 'GATEWAY POOL',       sub: 'otelcol-gateway · spanmetrics & Tail' },
+  ingester:  { title: 'EXPORTER / WAL',     sub: 'sending_queue · file_storage & Retries' },
+  mimir:     { title: 'BACKENDS (LGTM+P)',  sub: 'Mimir · Loki · Tempo · Pyroscope' },
+  loki:      { title: 'BACKENDS (LGTM+P)',  sub: 'Mimir · Loki · Tempo · Pyroscope' },
+  tempo:     { title: 'BACKENDS (LGTM+P)',  sub: 'Mimir · Loki · Tempo · Pyroscope' },
+  pyroscope: { title: 'BACKENDS (LGTM+P)',  sub: 'Mimir · Loki · Tempo · Pyroscope' },
+  grafana:   { title: 'BACKENDS (LGTM+P)',  sub: 'SLO · Error Visibility · Compliance' },
 };
 
 class AlloyOpsGame {
@@ -36,9 +42,14 @@ class AlloyOpsGame {
     });
 
     this.scenarioIdx = 0;
-    this.selectedNode = 'nginx';
+    this.selectedNode = 'collector';
     this.hoverNode = null;
-    this.inspMode = 'tune'; // 'tune' | 'config'
+    this.inspMode = 'tune';          // 'tune' | 'config' | 'wire'
+    this.configStandard = 'otel_120'; // 'otel_120' | 'otel_100' | 'alloy_19' | 'alloy_12'
+    this.importOpen = false;
+    this.importDraft = '';
+    this.lastImportResult = null;
+    this.wireSignal = 'metrics';      // 'metrics' | 'logs' | 'traces' | 'profiles'
     this.speedMult = 1;
     this.campaignScore = this._loadCampaignScore();
     this.lastRunScore = 0;
@@ -51,7 +62,18 @@ class AlloyOpsGame {
     this._buildScenarioSelect();
     wireScoreForm(this.dom.scoreForm, this.dom.scoreName);
     this._bindEvents();
-    this._loadScenario(0, true); // Starts paused behind title overlay until acknowledged
+
+    // Direct live demo shortcut: ?mode=lab skips overlay and opens Live OTel Simulation Lab with 0·Src!
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('mode') === 'lab') {
+      const labIdx = SCENARIOS.findIndex((s) => s.sandbox);
+      this._loadScenario(labIdx >= 0 ? labIdx : SCENARIOS.length - 1, false);
+      this.selectedNode = 'workload';
+      this.dom.overlay.classList.add('hidden');
+      this._renderInspector();
+    } else {
+      this._loadScenario(0, true);
+    }
 
     this.renderer.resize();
     if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
@@ -70,6 +92,7 @@ class AlloyOpsGame {
       kpiSlo: document.getElementById('kpi-slo'),
       kpiDrop: document.getElementById('kpi-drop'),
       kpiSeries: document.getElementById('kpi-series'),
+      kpiErrVis: document.getElementById('kpi-errvis'),
       kpiCost: document.getElementById('kpi-cost'),
       kpiGoalLbl: document.getElementById('kpi-goal-lbl'),
       kpiGoal: document.getElementById('kpi-goal'),
@@ -105,8 +128,11 @@ class AlloyOpsGame {
       inspSub: document.getElementById('insp-sub'),
       tabTune: document.getElementById('tab-tune'),
       tabConfig: document.getElementById('tab-config'),
+      tabWire: document.getElementById('tab-wire'),
+      inspSubbar: document.getElementById('insp-subbar'),
       inspDiag: document.getElementById('insp-diag'),
       inspControls: document.getElementById('insp-controls'),
+      inspImport: document.getElementById('insp-import'),
       inspConfig: document.getElementById('insp-config'),
       alertsList: document.getElementById('alerts-list'),
       alertCount: document.getElementById('alert-count'),
@@ -164,7 +190,7 @@ class AlloyOpsGame {
     this.dom.btnEndless.addEventListener('click', () => {
       this.audio.unlock();
       const idx = SCENARIOS.findIndex((s) => s.endless);
-      this._loadScenario(idx >= 0 ? idx : 7, false);
+      this._loadScenario(idx >= 0 ? idx : SCENARIOS.length - 2, false);
       this.dom.overlay.classList.add('hidden');
     });
 
@@ -172,7 +198,9 @@ class AlloyOpsGame {
       this.audio.unlock();
       const idx = SCENARIOS.findIndex((s) => s.sandbox);
       this._loadScenario(idx >= 0 ? idx : SCENARIOS.length - 1, false);
+      this.selectedNode = 'workload';
       this.dom.overlay.classList.add('hidden');
+      this._renderInspector();
     });
 
     this.dom.scenarioSelect.addEventListener('change', () => {
@@ -189,24 +217,25 @@ class AlloyOpsGame {
 
     this.dom.btnSpeed.addEventListener('click', () => {
       this.speedMult = this.speedMult === 1 ? 2 : 1;
-      this.dom.btnSpeed.textContent = `${this.speedMult}×`;
+      this.dom.btnSpeed.textContent = `${this.speedMult}x`;
       this.dom.btnSpeed.classList.toggle('active', this.speedMult > 1);
     });
 
     this.dom.btnReset.addEventListener('click', () => {
       this.audio.unlock();
       this._loadScenario(this.scenarioIdx, false);
-      this._showToast('Incident state & configs reset');
+      this._showToast('Simulation state & configs reset');
     });
 
     this.dom.btnMute.addEventListener('click', () => {
       this.audio.unlock();
       this.audio.setMuted(!this.audio.muted);
-      this.dom.btnMute.textContent = this.audio.muted ? '🔇' : '🔊';
+      this.dom.btnMute.textContent = this.audio.muted ? 'MUTE' : 'SFX';
     });
 
     this.dom.tabTune.addEventListener('click', () => { this.inspMode = 'tune'; this._renderInspector(); });
     this.dom.tabConfig.addEventListener('click', () => { this.inspMode = 'config'; this._renderInspector(); });
+    this.dom.tabWire.addEventListener('click', () => { this.inspMode = 'wire'; this._renderInspector(); });
 
     for (const tab of this.dom.tierTabs) {
       tab.addEventListener('click', () => {
@@ -220,6 +249,9 @@ class AlloyOpsGame {
         this.audio.unlock();
         this.sim.triggerChaos(btn.dataset.chaos);
         this.audio.playToggle(btn.dataset.chaos !== 'clear');
+        if (['mimir', 'loki', 'tempo', 'pyroscope', 'grafana'].includes(this.selectedNode)) {
+          this._renderInspector();
+        }
       });
     }
 
@@ -241,14 +273,16 @@ class AlloyOpsGame {
     });
 
     window.addEventListener('keydown', (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
       const k = e.key.toLowerCase();
-      if (k === '1') this._selectNode('collector');
+      if (k === '0') this._selectNode('workload');
+      else if (k === '1') this._selectNode('collector');
       else if (k === '2') this._selectNode('nginx');
       else if (k === '3') this._selectNode('gateway');
       else if (k === '4') this._selectNode('ingester');
       else if (k === '5') this._selectNode('mimir');
-      else if (k === 'c') { this.inspMode = this.inspMode === 'tune' ? 'config' : 'tune'; this._renderInspector(); }
+      else if (k === 'c') { this.inspMode = this.inspMode === 'config' ? 'tune' : 'config'; this._renderInspector(); }
+      else if (k === 'w') { this.inspMode = this.inspMode === 'wire' ? 'tune' : 'wire'; this._renderInspector(); }
       else if (k === ' ') { e.preventDefault(); this.sim.paused = !this.sim.paused; this._syncPauseBtn(); }
       else if (k === 'f') { this.dom.btnSpeed.click(); }
       else if (k === 'r') { this._loadScenario(this.scenarioIdx, false); }
@@ -265,8 +299,12 @@ class AlloyOpsGame {
     this.runStartMs = performance.now();
     this._syncPauseBtn();
 
-    // Auto-focus the most relevant node for the incident!
-    const focusMap = { 'inc-1': 'nginx', 'inc-2': 'collector', 'inc-3': 'ingester', 'inc-4': 'gateway', 'inc-5': 'gateway', 'inc-6': 'collector', 'inc-7': 'collector' };
+    const focusMap = {
+      'inc-1': 'nginx', 'inc-2': 'collector', 'inc-3': 'ingester', 'inc-4': 'gateway',
+      'inc-5': 'gateway', 'inc-6': 'collector', 'inc-7': 'collector',
+      'inc-8': 'nginx', 'inc-9': 'collector', 'inc-10': 'nginx',
+      'inc-11': 'collector', 'inc-12': 'collector', 'sandbox': 'workload',
+    };
     this.selectedNode = focusMap[sc.id] || 'collector';
 
     this.dom.briefSev.textContent = sc.severity;
@@ -281,7 +319,7 @@ class AlloyOpsGame {
   }
 
   _syncPauseBtn() {
-    this.dom.btnPause.textContent = this.sim.paused ? '▶ RESUME' : '⏸ PAUSE';
+    this.dom.btnPause.textContent = this.sim.paused ? 'RESUME' : 'PAUSE';
     this.dom.btnPause.classList.toggle('paused', this.sim.paused);
   }
 
@@ -291,13 +329,164 @@ class AlloyOpsGame {
     this._renderInspector();
   }
 
+  _renderSubbar() {
+    const bar = this.dom.inspSubbar;
+    if (this.inspMode === 'config') {
+      bar.classList.remove('hidden');
+      const isCollectorTier = ['collector', 'gateway', 'ingester'].includes(this.selectedNode);
+      const stdOptions = CONFIG_STANDARDS.map((st) =>
+        `<option value="${st.id}"${this.configStandard === st.id ? ' selected' : ''}>${this._esc(st.label)}</option>`
+      ).join('');
+      bar.innerHTML = `
+        <div class="subbar-group">
+          ${isCollectorTier ? `
+            <select id="cfg-standard-select" class="subbar-select" aria-label="Config Standard">${stdOptions}</select>
+          ` : `<span style="font-size:10px;color:#94a3b8;font-family:ui-monospace,monospace;">${this.selectedNode === 'nginx' ? 'nginx.conf' : 'Live Snapshot'}</span>`}
+        </div>
+        <div class="subbar-group">
+          <button class="subbar-btn${this.importOpen ? ' active' : ''}" id="btn-toggle-import" type="button">Import</button>
+          <button class="subbar-btn" id="btn-copy-cfg" type="button">Copy</button>
+        </div>
+      `;
+      bar.querySelector('#cfg-standard-select')?.addEventListener('change', (e) => {
+        this.configStandard = e.target.value;
+        this._renderInspector();
+      });
+      bar.querySelector('#btn-toggle-import')?.addEventListener('click', () => {
+        this.importOpen = !this.importOpen;
+        this._renderInspector();
+      });
+      bar.querySelector('#btn-copy-cfg')?.addEventListener('click', () => {
+        const txt = this.dom.inspConfig.textContent || '';
+        navigator.clipboard?.writeText(txt).then(() => this._showToast('Copied config snippet')).catch(() => {});
+      });
+      return;
+    }
+
+    if (this.inspMode === 'wire') {
+      bar.classList.remove('hidden');
+      const sigs = [
+        { k: 'metrics', l: 'Metrics' },
+        { k: 'logs', l: 'Logs' },
+        { k: 'traces', l: 'Traces' },
+        { k: 'profiles', l: 'Profiles' },
+      ];
+      bar.innerHTML = `
+        <div class="subbar-group">
+          ${sigs.map((s) => `<button class="subbar-btn${this.wireSignal === s.k ? ' active' : ''}" data-sig="${s.k}" type="button">${s.l}</button>`).join('')}
+        </div>
+        <button class="subbar-btn" id="btn-copy-wire" type="button">Copy</button>
+      `;
+      bar.querySelectorAll('[data-sig]').forEach((b) => {
+        b.addEventListener('click', () => {
+          this.wireSignal = b.dataset.sig;
+          this._renderInspector();
+        });
+      });
+      bar.querySelector('#btn-copy-wire')?.addEventListener('click', () => {
+        const txt = this.dom.inspConfig.textContent || '';
+        navigator.clipboard?.writeText(txt).then(() => this._showToast('Copied OTLP wire JSON')).catch(() => {});
+      });
+      return;
+    }
+
+    bar.classList.add('hidden');
+    bar.innerHTML = '';
+  }
+
+  _renderImportDrawer() {
+    const box = this.dom.inspImport;
+    if (!(this.inspMode === 'config' && this.importOpen)) {
+      box.classList.add('hidden');
+      return;
+    }
+    box.classList.remove('hidden');
+
+    const res = this.lastImportResult;
+    let lintHtml = '';
+    if (res) {
+      const stdObj = CONFIG_STANDARDS.find((s) => s.id === res.detectedStandard);
+      const stdLabel = stdObj ? ` · ${stdObj.label}` : '';
+      const hdr = res.ok
+        ? `Detected ${res.format.toUpperCase()}${stdLabel} (${res.applied.length} applied, ${res.warnings.length} warnings)`
+        : 'Import Failed';
+      const appliedLines = (res.applied || []).map((a) => `<div class="lint-ok">+ ${this._esc(a)}</div>`).join('');
+      const warnLines = (res.warnings || []).map((w) => `<div class="${res.ok ? 'lint-warn' : 'lint-err'}">! ${this._esc(w)}</div>`).join('');
+      lintHtml = `
+        <div class="lint-report" id="import-lint-report">
+          <div class="lint-hdr">${this._esc(hdr)}</div>
+          ${appliedLines}
+          ${warnLines}
+        </div>
+      `;
+    }
+
+    box.innerHTML = `
+      <div class="import-head">
+        <span>PASTE CONFIG (100% BROWSER-LOCAL)</span>
+        <button class="subbar-btn" id="btn-close-import" type="button">Close</button>
+      </div>
+      <div class="import-samples">
+        <button class="subbar-btn" data-sample="otel_broken" type="button">Sample: OTel</button>
+        <button class="subbar-btn" data-sample="alloy_wal" type="button">Sample: Alloy WAL</button>
+        <button class="subbar-btn" data-sample="nginx_tenant" type="button">Sample: NGINX Tenant</button>
+      </div>
+      <textarea id="import-ta" class="import-ta" rows="5" spellcheck="false" placeholder="Paste your OTel Collector YAML, Grafana Alloy (.alloy), or nginx.conf here..."></textarea>
+      <div class="import-actions">
+        <button class="import-apply" id="btn-apply-import" type="button">Apply &amp; Lint</button>
+        <button class="subbar-btn" id="btn-clear-import" type="button">Clear</button>
+      </div>
+      ${lintHtml}
+    `;
+
+    const ta = box.querySelector('#import-ta');
+    ta.value = this.importDraft;
+    ta.addEventListener('input', () => {
+      this.importDraft = ta.value;
+    });
+
+    box.querySelectorAll('[data-sample]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.sample;
+        this.importDraft = SAMPLE_IMPORT_CONFIGS[key] || '';
+        ta.value = this.importDraft;
+        this._showToast(`Loaded ${btn.textContent} into importer`);
+      });
+    });
+
+    box.querySelector('#btn-apply-import')?.addEventListener('click', () => {
+      this.importDraft = ta.value;
+      const out = this.sim.importConfigText(this.importDraft);
+      this.lastImportResult = out;
+      if (out.ok) {
+        if (out.detectedStandard) this.configStandard = out.detectedStandard;
+        this.audio.playToggle(true);
+        this._showToast(`Applied ${out.applied.length} settings (${out.warnings.length} warnings)`);
+      } else {
+        this._showToast('Could not detect OTel, Alloy, or NGINX format');
+      }
+      this._renderInspector();
+    });
+
+    box.querySelector('#btn-clear-import')?.addEventListener('click', () => {
+      this.importDraft = '';
+      this.lastImportResult = null;
+      this._renderInspector();
+    });
+
+    box.querySelector('#btn-close-import')?.addEventListener('click', () => {
+      this.importOpen = false;
+      this._renderInspector();
+    });
+  }
+
   _renderInspector() {
     const id = this.selectedNode;
     const meta = NODE_META[id] || NODE_META.collector;
     this.dom.inspTitle.textContent = meta.title;
     this.dom.inspSub.textContent = meta.sub;
 
-    const lgtmSet = new Set(['mimir', 'loki', 'tempo', 'grafana']);
+    const lgtmSet = new Set(['mimir', 'loki', 'tempo', 'pyroscope', 'grafana']);
     for (const tab of this.dom.tierTabs) {
       const match = tab.dataset.node === id || (tab.dataset.node === 'mimir' && lgtmSet.has(id));
       tab.classList.toggle('active', match);
@@ -305,17 +494,55 @@ class AlloyOpsGame {
 
     this.dom.tabTune.classList.toggle('active', this.inspMode === 'tune');
     this.dom.tabConfig.classList.toggle('active', this.inspMode === 'config');
+    this.dom.tabWire.classList.toggle('active', this.inspMode === 'wire');
     this.dom.inspControls.classList.toggle('hidden', this.inspMode !== 'tune');
-    this.dom.inspConfig.classList.toggle('hidden', this.inspMode !== 'config');
+    this.dom.inspConfig.classList.toggle('hidden', this.inspMode === 'tune');
 
+    this._renderSubbar();
+    this._renderImportDrawer();
     this._updateInspectorDiag();
+
     if (this.inspMode === 'config') {
-      this.dom.inspConfig.textContent = this.sim.generateConfigSnippet(id);
+      this.dom.inspConfig.textContent = this.sim.generateConfigSnippet(id, this.configStandard);
+      return;
+    }
+    if (this.inspMode === 'wire') {
+      this.dom.inspConfig.textContent = this.sim.generateWirePayload(this.wireSignal);
       return;
     }
 
     const box = this.dom.inspControls;
     box.innerHTML = '';
+
+    const addSection = (title) => {
+      const el = document.createElement('div');
+      el.className = 'sec-hdr';
+      el.textContent = title;
+      box.appendChild(el);
+    };
+
+    const addSlider = (label, getVal, setVal, min, max, step, fmt, help, tone = '') => {
+      const row = document.createElement('div');
+      row.className = 'ctrl-row';
+      const val = getVal();
+      row.innerHTML = `
+        <div class="ctrl-top">
+          <span class="ctrl-label">${label}</span>
+          <span class="ctrl-val">${fmt(val)}</span>
+        </div>
+        <input class="range-slider ${tone}" type="range" min="${min}" max="${max}" step="${step}" value="${val}" />
+        ${help ? `<div class="ctrl-help">${help}</div>` : ''}
+      `;
+      const input = row.querySelector('input');
+      const valSpan = row.querySelector('.ctrl-val');
+      input.addEventListener('input', () => {
+        const next = Number(input.value);
+        setVal(next);
+        valSpan.textContent = fmt(next);
+        this._refreshFormulaReadout();
+      });
+      box.appendChild(row);
+    };
 
     const addStepper = (label, getVal, setVal, min, max, unit, help) => {
       const row = document.createElement('div');
@@ -325,7 +552,7 @@ class AlloyOpsGame {
         <div class="ctrl-top">
           <span class="ctrl-label">${label}</span>
           <div class="stepper">
-            <button class="step-btn" data-d="-1" type="button">−</button>
+            <button class="step-btn" data-d="-1" type="button">-</button>
             <span class="ctrl-val">${val}${unit}</span>
             <button class="step-btn" data-d="1" type="button">+</button>
           </div>
@@ -350,7 +577,7 @@ class AlloyOpsGame {
       row.innerHTML = `
         <div class="ctrl-top"><span class="ctrl-label">${label}</span><span class="ctrl-val">${opts.find((o) => o.v === cur)?.l ?? cur}</span></div>
         <div class="seg-group">${opts.map((o) => `<button class="seg-btn${o.v === cur ? ' active' : ''}" data-v="${o.v}" type="button">${o.l}</button>`).join('')}</div>
-        <div class="ctrl-help">${help}</div>
+        ${help ? `<div class="ctrl-help">${help}</div>` : ''}
       `;
       row.querySelectorAll('.seg-btn').forEach((b, i) => {
         b.addEventListener('click', () => {
@@ -362,16 +589,16 @@ class AlloyOpsGame {
       box.appendChild(row);
     };
 
-    const addToggle = (label, getVal, setVal, help) => {
+    const addToggle = (label, getVal, setVal, help, danger = false) => {
       const row = document.createElement('div');
       row.className = 'ctrl-row';
       const on = !!getVal();
       row.innerHTML = `
         <div class="ctrl-top">
           <span class="ctrl-label">${label}</span>
-          <button class="toggle-btn${on ? ' on' : ''}" type="button">${on ? 'ENABLED' : 'OFF'}</button>
+          <button class="toggle-btn${danger ? ' danger' : ''}${on ? ' on' : ''}" type="button">${on ? 'ENABLED' : 'OFF'}</button>
         </div>
-        <div class="ctrl-help">${help}</div>
+        ${help ? `<div class="ctrl-help">${help}</div>` : ''}
       `;
       row.querySelector('.toggle-btn').addEventListener('click', () => {
         setVal(!getVal());
@@ -382,66 +609,277 @@ class AlloyOpsGame {
     };
 
     const c = this.sim.cfg;
+    const w = this.sim.labWorkload;
+    const isLab = !!this.sim.scenario?.sandbox;
 
-    if (id === 'collector') {
-      addStepper('Replicas ($25/ea)', () => c.collector.replicas, (v) => { c.collector.replicas = v; }, 1, 8, '×', 'Horizontal alloy-collector DaemonSet / agent capacity.');
-      addSegmented('send_batch_size', [{ v: 256, l: '256' }, { v: 1024, l: '1k' }, { v: 4096, l: '4k' }, { v: 16384, l: '16k' }], () => c.collector.batchSize, (v) => { c.collector.batchSize = v; }, 'Larger batches slash NGINX RPS (fewer 502s) but increase payload MB (watch NGINX 413!).');
-      addSegmented('HTTP Compression', [{ v: 'none', l: 'NONE' }, { v: 'gzip', l: 'GZIP' }, { v: 'zstd', l: 'ZSTD' }], () => c.collector.compression, (v) => { c.collector.compression = v; }, 'ZSTD shrinks batch size by 76% (prevents NGINX 413 & saves bandwidth) for minimal CPU.');
-      addToggle('memory_limiter', () => c.collector.memoryLimiter, (v) => { c.collector.memoryLimiter = v; }, 'Prevents OOMKill pod crashes under spikes by exerting clean backpressure.');
-      addToggle('Cardinality Guard (relabel)', () => c.collector.dropHighCard, (v) => { c.collector.dropHighCard = v; }, 'Drops rogue user_id / request_uuid / pod_ip labels at edge before RAM & Mimir explode.');
-      addToggle('Drop DEBUG Logs', () => c.collector.dropDebugLogs, (v) => { c.collector.dropDebugLogs = v; }, 'Filters verbose DEBUG chatter at edge so critical INFO/ERROR logs survive Loki limits.');
-      addToggle('Local WAL Disk Queue ($15)', () => c.collector.walEnabled, (v) => { c.collector.walEnabled = v; }, 'Persists sending_queue to disk (3.5× buffer & lower RAM pressure).');
-      addSegmented('scrape_interval', [{ v: 5, l: '5s' }, { v: 15, l: '15s' }, { v: 30, l: '30s' }, { v: 60, l: '60s' }], () => c.collector.scrapeInterval, (v) => { c.collector.scrapeInterval = v; }, '15s is standard; 5s triples Prometheus volume; 60s trades freshness for lower load.');
-    } else if (id === 'nginx') {
-      addStepper('Worker Processes ($18/ea)', () => c.nginx.workers, (v) => { c.nginx.workers = v; }, 1, 8, 'w', 'Scales NGINX worker_connections RPS & throughput ceiling.');
-      addSegmented('client_max_body_size', [{ v: 1, l: '1 MB' }, { v: 4, l: '4 MB' }, { v: 16, l: '16 MB' }, { v: 64, l: '64 MB' }], () => c.nginx.clientMaxBodyMb, (v) => { c.nginx.clientMaxBodyMb = v; }, 'Must exceed compressed Collector batch payload MB or NGINX returns HTTP 413!');
-      addToggle('upstream keepalive 128', () => c.nginx.keepalive, (v) => { c.nginx.keepalive = v; }, 'Reuses TCP connections to Gateway Alloys — disabling causes port exhaustion (502)!');
-      addSegmented('proxy_read_timeout', [{ v: 5, l: '5s' }, { v: 15, l: '15s' }, { v: 30, l: '30s' }, { v: 60, l: '60s' }], () => c.nginx.proxyReadTimeoutS, (v) => { c.nginx.proxyReadTimeoutS = v; }, 'Prevents premature HTTP 504 timeouts while downstream WAL/Gateway drains bursts.');
-      addSegmented('Load Balancing', [{ v: 'round_robin', l: 'RR' }, { v: 'least_conn', l: 'LEAST_CONN' }, { v: 'consistent_hash', l: 'TRACE_HASH' }], () => c.nginx.lbAlgo, (v) => { c.nginx.lbAlgo = v; }, 'TRACE_HASH routes spans by trace_id so Gateway Tail Sampling keeps 100% of error traces!');
-      addSegmented('limit_req (RPS)', [{ v: 0, l: 'OFF' }, { v: 80, l: '80' }, { v: 200, l: '200' }, { v: 450, l: '450' }, { v: 900, l: '900' }], () => c.nginx.rateLimitRps, (v) => { c.nginx.rateLimitRps = v; }, 'Rate limit protects unguarded backends, but setting it below incoming RPS causes 429 drops.');
-    } else if (id === 'gateway') {
-      addStepper('Replicas ($35/ea)', () => c.gateway.replicas, (v) => { c.gateway.replicas = v; }, 1, 8, '×', 'Stateless/clustered alloy-gateway processing pool.');
-      addToggle('--cluster.enabled ($15)', () => c.gateway.clustering, (v) => { c.gateway.clustering = v; }, 'Gossip clustering balances load evenly & coordinates trace-ID affinity for Tail Sampling.');
-      addToggle('memory_limiter', () => c.gateway.memoryLimiter, (v) => { c.gateway.memoryLimiter = v; }, 'Essential guard against OOMKill crashes during spikes & cardinality storms.');
-      addToggle('Cardinality Guard (relabel)', () => c.gateway.dropHighCard, (v) => { c.gateway.dropHighCard = v; }, 'Strips high-cardinality labels centrally before Ingester WAL & Mimir/Loki.');
-      addToggle('Drop DEBUG Logs', () => c.gateway.dropDebugLogs, (v) => { c.gateway.dropDebugLogs = v; }, 'Drops verbose DEBUG logs centrally before Loki.');
-      addToggle('Tail Sampling ($20)', () => c.gateway.tailSampling, (v) => { c.gateway.tailSampling = v; }, 'Keeps 100% of ERROR & slow (>500ms) traces while sampling healthy 2xx spans!');
-      if (c.gateway.tailSampling) {
-        addSegmented('Healthy 2xx Sample %', [{ v: 10, l: '10%' }, { v: 20, l: '20%' }, { v: 50, l: '50%' }, { v: 100, l: '100%' }], () => c.gateway.samplePct, (v) => { c.gateway.samplePct = v; }, 'Lower % protects Tempo during trace tsunamis with zero loss of critical error traces.');
-      }
-      addSegmented('Export Compression', [{ v: 'none', l: 'NONE' }, { v: 'gzip', l: 'GZIP' }, { v: 'zstd', l: 'ZSTD' }], () => c.gateway.compression, (v) => { c.gateway.compression = v; }, 'Compresses logs & metrics forwarded into Loki & Mimir.');
-    } else if (id === 'ingester') {
-      addStepper('Replicas ($35/ea)', () => c.ingester.replicas, (v) => { c.ingester.replicas = v; }, 1, 8, '×', 'Parallel remote_write & OTLP exporter pods feeding LGTM.');
-      addSegmented('WAL Disk Buffer', [{ v: 1500, l: '1.5k' }, { v: 5000, l: '5k' }, { v: 15000, l: '15k' }, { v: 50000, l: '50k' }], () => c.ingester.walBuffer, (v) => { c.ingester.walBuffer = v; }, 'Absorbs Mimir/Loki 503 brownouts cleanly without dropping telemetry!');
-      addSegmented('max_shards / consumers', [{ v: 2, l: '2' }, { v: 8, l: '8' }, { v: 16, l: '16' }, { v: 48, l: '48' }], () => c.ingester.maxShards, (v) => { c.ingester.maxShards = v; }, 'Parallel remote_write flush shards to drain WAL rapidly once LGTM recovers.');
-      addToggle('retry_on_failure', () => c.ingester.retryEnabled, (v) => { c.ingester.retryEnabled = v; }, 'Must stay ON so transient 503/429 responses buffer in WAL instead of dropping.');
-      addSegmented('Retry Backoff', [{ v: 'aggressive', l: 'AGGRESSIVE' }, { v: 'exponential', l: 'EXPONENTIAL' }], () => c.ingester.retryBackoff, (v) => { c.ingester.retryBackoff = v; }, 'AGGRESSIVE retries cause ×3 Retry Storms! EXPONENTIAL backs off cleanly.');
-      addToggle('Retry Jitter', () => c.ingester.retryJitter, (v) => { c.ingester.retryJitter = v; }, 'Desynchronizes retrying pods so thundering herds don’t re-crash LGTM.');
-      addToggle('memory_limiter', () => c.ingester.memoryLimiter, (v) => { c.ingester.memoryLimiter = v; }, 'Prevents Ingester OOMKill under WAL replay or retry load.');
-    } else {
-      // LGTM or Workload live telemetry card
-      const m = this.sim.metrics;
-      const lgtm = this.sim.lgtm;
-      const html = `
-        <div class="ctrl-row">
-          <div class="ctrl-top"><span class="ctrl-label">Mimir (Prometheus Metrics)</span><span class="ctrl-val">${(m.outMetrics / 1000).toFixed(1)}k / ${(lgtm.mimirMaxRate / 1000).toFixed(0)}k/s</span></div>
-          <div class="ctrl-help">Active Series: <strong>${(m.activeSeries / 1000).toFixed(1)}k</strong> / ${(lgtm.mimirMaxSeries / 1000).toFixed(0)}k ceiling${this.sim.nodes.mimir.brownout ? ' · <span style="color:#fb7185">503 BROWNOUT</span>' : ''}</div>
+    if (['collector', 'nginx', 'gateway', 'ingester'].includes(id) && !this.sim.topology[id]) {
+      const bypassRow = document.createElement('div');
+      bypassRow.className = 'ctrl-row';
+      bypassRow.innerHTML = `
+        <div class="ctrl-top">
+          <span class="ctrl-label" style="color:#fde68a;">Tier Bypassed in Current Topology</span>
+          ${isLab ? '<button class="toggle-btn on" id="btn-enable-tier" type="button">Enable Tier</button>' : ''}
         </div>
-        <div class="ctrl-row">
-          <div class="ctrl-top"><span class="ctrl-label">Loki (Structured Logs)</span><span class="ctrl-val">${(m.outLogs / 1000).toFixed(1)}k lines/s</span></div>
-          <div class="ctrl-help">Max ${lgtm.lokiMaxMbSec} MB/s · Active Streams: <strong>${(m.activeStreams / 1000).toFixed(1)}k</strong> / ${(lgtm.lokiMaxStreams / 1000).toFixed(0)}k</div>
-        </div>
-        <div class="ctrl-row">
-          <div class="ctrl-top"><span class="ctrl-label">Tempo (Distributed Traces)</span><span class="ctrl-val">${(m.outTraces / 1000).toFixed(1)}k / ${(lgtm.tempoMaxSpans / 1000).toFixed(0)}k sp/s</span></div>
-          <div class="ctrl-help">Error Trace Visibility in Grafana: <strong>${m.errVis.toFixed(0)}%</strong> (use Gateway Tail Sampling!)</div>
-        </div>
-        <div class="ctrl-row">
-          <div class="ctrl-top"><span class="ctrl-label">Grafana SLO &amp; Latency</span><span class="ctrl-val">${m.slo.toFixed(1)}% · ${m.latencyMs}ms</span></div>
-          <div class="ctrl-help">Click Collector, NGINX, Gateway, or Ingester to tune pipeline resilience.</div>
-        </div>
+        <div class="ctrl-help">Traffic currently skips this tier ($0 cost). ${isLab ? 'Enable it here or switch topologies in 0·Src.' : 'Switch to Lab mode to customize topology.'}</div>
       `;
-      box.innerHTML = html;
+      bypassRow.querySelector('#btn-enable-tier')?.addEventListener('click', () => {
+        this.sim.topology[id] = true;
+        this.sim.packets = [];
+        this.audio.playToggle(true);
+        this._showToast(`Enabled ${meta.title}`);
+        this._renderInspector();
+      });
+      box.appendChild(bypassRow);
     }
+
+    if (id === 'workload') {
+      if (!isLab) {
+        const notice = document.createElement('div');
+        notice.className = 'ctrl-row';
+        notice.innerHTML = `
+          <div class="ctrl-top"><span class="ctrl-label">Scripted Incident Traffic</span><button class="toggle-btn on" id="btn-go-lab" type="button">Open Lab</button></div>
+          <div class="ctrl-help">Workload sliders unlock in <strong>Live OTel Simulation Lab</strong> so you can freely dial every signal, cardinality dimension, histogram mode, and fault.</div>
+        `;
+        notice.querySelector('#btn-go-lab').addEventListener('click', () => {
+          const labIdx = SCENARIOS.findIndex((s) => s.sandbox);
+          this._loadScenario(labIdx >= 0 ? labIdx : SCENARIOS.length - 1, false);
+          this.selectedNode = 'workload';
+          this._renderInspector();
+        });
+        box.appendChild(notice);
+
+        const m = this.sim.metrics;
+        const summary = document.createElement('div');
+        summary.className = 'formula-box';
+        summary.innerHTML = `
+          Metrics: <strong>${(m.inMetrics / 1000).toFixed(1)}k/s</strong> (${w.services} svc x ${w.metricsPerSvc} m, card x${w.cardMult.toFixed(1)})<br>
+          Histograms: <strong>${w.histogramMode === 'explicit_15' ? 'Explicit 15-bucket' : 'Exponential Native'}</strong> · ${w.temporality}<br>
+          Logs: <strong>${(m.inLogs / 1000).toFixed(1)}k/s</strong> (${Math.round(w.debugRatio * 100)}% DEBUG, ${w.avgLogBytes}B)<br>
+          Traces: <strong>${(m.inTraces / 1000).toFixed(1)}k/s</strong> (${w.spansPerTrace} sp/tr, ${Math.round(w.errorTraceRatio * 100)}% ERR)<br>
+          Profiles: <strong>${(m.inProfiles / 1000).toFixed(1)}k/s</strong> · PII: <strong>${w.piiEnabled ? 'ACTIVE' : 'off'}</strong>
+        `;
+        box.appendChild(summary);
+        return;
+      }
+
+      addSection('Pipeline Topology (Swappable Tiers)');
+      const tGrid = document.createElement('div');
+      tGrid.className = 'preset-grid';
+      const curT = this.sim.topology;
+      for (const tp of TOPOLOGY_PRESETS) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        const match = tp.topology.collector === curT.collector &&
+          tp.topology.nginx === curT.nginx &&
+          tp.topology.gateway === curT.gateway &&
+          tp.topology.ingester === curT.ingester;
+        b.className = `preset-btn${match ? ' active' : ''}`;
+        b.textContent = tp.label;
+        b.title = tp.desc;
+        b.addEventListener('click', () => {
+          this.sim.applyTopologyPreset(tp.id);
+          this.audio.playToggle(true);
+          this._showToast(`Topology: ${tp.label}`);
+          this._renderInspector();
+        });
+        tGrid.appendChild(b);
+      }
+      box.appendChild(tGrid);
+
+      const tPills = document.createElement('div');
+      tPills.className = 'topo-toggles';
+      const tierDefs = [
+        { k: 'collector', l: '1·Col' },
+        { k: 'nginx', l: '2·Prx' },
+        { k: 'gateway', l: '3·GW' },
+        { k: 'ingester', l: '4·Ing' },
+      ];
+      for (const td of tierDefs) {
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = `topo-pill${curT[td.k] ? ' on' : ''}`;
+        pill.textContent = `${td.l} ${curT[td.k] ? 'ON' : 'OFF'}`;
+        pill.title = `Toggle ${td.l} tier active vs bypassed`;
+        pill.addEventListener('click', () => {
+          this.sim.topology[td.k] = !this.sim.topology[td.k];
+          this.sim.packets = [];
+          this.audio.playToggle(this.sim.topology[td.k]);
+          this._renderInspector();
+        });
+        tPills.appendChild(pill);
+      }
+      box.appendChild(tPills);
+
+      addSection('1-Click OTel Demo Presets');
+      const pGrid = document.createElement('div');
+      pGrid.className = 'preset-grid';
+      for (const p of LAB_PRESETS) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'preset-btn';
+        b.textContent = p.label;
+        b.title = p.desc;
+        b.addEventListener('click', () => {
+          this.sim.applyLabPreset(p.id);
+          this.audio.playToggle(true);
+          this._showToast(`Preset: ${p.label}`);
+          this._renderInspector();
+        });
+        pGrid.appendChild(b);
+      }
+      box.appendChild(pGrid);
+
+      // Live Cardinality Formula Box
+      const fBox = document.createElement('div');
+      fBox.className = 'formula-box';
+      fBox.id = 'card-formula-box';
+      box.appendChild(fBox);
+      this._refreshFormulaReadout();
+
+      addSection('Signal Influx Rates (4 OTel Signals)');
+      addSlider('Metrics Rate', () => w.baseMetrics, (v) => { w.baseMetrics = v; }, 0, 80000, 1000, (v) => `${(v / 1000).toFixed(0)}k pts/s`, '', 'orange');
+      addSlider('Logs Rate', () => w.baseLogs, (v) => { w.baseLogs = v; }, 0, 60000, 1000, (v) => `${(v / 1000).toFixed(0)}k lines/s`, '', 'green');
+      addSlider('Traces Rate', () => w.baseTraces, (v) => { w.baseTraces = v; }, 0, 60000, 1000, (v) => `${(v / 1000).toFixed(0)}k sp/s`, '', 'purple');
+      addSlider('Profiles Rate (eBPF)', () => w.baseProfiles, (v) => { w.baseProfiles = v; }, 0, 25000, 500, (v) => `${(v / 1000).toFixed(1)}k sm/s`, '4th OTel signal (OTLP Profiles -> Pyroscope).', 'pink');
+
+      addSection('Metrics Cardinality & Data Model');
+      addSlider('Services / Pods', () => w.services, (v) => { w.services = v; }, 4, 100, 2, (v) => `${v} svcs`, '', 'orange');
+      addSlider('Label Cardinality (user.id / route)', () => w.cardMult, (v) => { w.cardMult = v; }, 1.0, 15.0, 0.5, (v) => `x${v.toFixed(1)}`, 'Combines with Services x Metrics x Histograms to compute live Active Series.', 'orange');
+      addSegmented('Histogram Type', [{ v: 'exponential', l: 'EXPONENTIAL' }, { v: 'explicit_15', l: 'EXPLICIT 15-BKT' }], () => w.histogramMode, (v) => { w.histogramMode = v; }, 'Explicit 15-bucket histograms inflate series ~4.8x; OTel Exponential Histograms collapse bucket bloat.');
+      addSegmented('Metric Temporality', [{ v: 'cumulative', l: 'CUMULATIVE' }, { v: 'delta', l: 'DELTA' }], () => w.temporality, (v) => { w.temporality = v; }, 'Delta temporality reduces stateful series churn on ephemeral K8s pods.');
+
+      addSection('Logs & Traces Shape');
+      addSlider('DEBUG Log Ratio', () => Math.round(w.debugRatio * 100), (v) => { w.debugRatio = v / 100; }, 0, 95, 5, (v) => `${v}%`, '', 'green');
+      addSlider('Avg Log Payload Size', () => w.avgLogBytes, (v) => { w.avgLogBytes = v; }, 240, 3200, 80, (v) => `${v} B`, '', 'green');
+      addSlider('Log Stream Cardinality', () => w.logStreamMult, (v) => { w.logStreamMult = v; }, 1.0, 12.0, 0.5, (v) => `x${v.toFixed(1)}`, '', 'green');
+      addToggle('Loki OTLP Structured Metadata', () => w.structuredMetadata, (v) => { w.structuredMetadata = v; }, 'Keeps high-cardinality attributes out of Loki stream index (-78% stream explosion).');
+      addSlider('Trace Fan-out (Spans/Trace)', () => w.spansPerTrace, (v) => { w.spansPerTrace = v; }, 4, 40, 2, (v) => `${v} sp/tr`, 'Deeper traces suffer higher split-trace loss when Tail Sampling lacks traceID affinity.', 'purple');
+      addSlider('Error Trace Ratio', () => Math.round(w.errorTraceRatio * 100), (v) => { w.errorTraceRatio = v / 100; }, 1, 30, 1, (v) => `${v}%`, '', 'purple');
+      addToggle('Inject PII in Logs & Spans', () => w.piiEnabled, (v) => { w.piiEnabled = v; }, 'Adds raw customer.email + auth.token attributes (requires OTTL redaction!).', true);
+      addSegmented('Traffic Waveform', [{ v: 'steady', l: 'STEADY' }, { v: 'sine', l: 'SINE' }, { v: 'burst', l: 'BURST' }, { v: 'flash', l: 'FLASH' }], () => w.pattern, (v) => { w.pattern = v; }, 'Burst/Flash modes stress unbounded send_batch_max_size and queues.');
+    } else if (id === 'collector') {
+      addStepper('Replicas ($25/ea)', () => c.collector.replicas, (v) => { c.collector.replicas = v; }, 1, 8, 'x', 'Edge otelcol-agent DaemonSet / Collector capacity.');
+      addSegmented('OTLP Protocol', [{ v: 'otlp_grpc', l: 'OTLP/gRPC' }, { v: 'otlp_http', l: 'OTLP/HTTP' }], () => c.collector.protocol, (v) => { c.collector.protocol = v; }, 'gRPC (:4317) multiplexes HTTP/2 (watch L4 TCP pinning & 4 MiB limit); HTTP (:4318) uses 413 body limits.');
+      addToggle('loadbalancing Exporter ($10)', () => c.collector.loadBalanceExporter, (v) => { c.collector.loadBalanceExporter = v; }, 'Routes spans by traceID directly to Gateway pods - fixes HTTP/2 pinning & Tail Sampling affinity.');
+      addSegmented('send_batch_size', [{ v: 256, l: '256' }, { v: 1024, l: '1k' }, { v: 4096, l: '4k' }, { v: 16384, l: '16k' }], () => c.collector.batchSize, (v) => { c.collector.batchSize = v; }, 'Target items per batch; larger batches reduce RPS.');
+      addSegmented('send_batch_max_size', [{ v: 0, l: '0 (INF)' }, { v: 2048, l: '2k' }, { v: 4096, l: '4k' }, { v: 8192, l: '8k' }], () => c.collector.batchMaxSize, (v) => { c.collector.batchMaxSize = v; }, 'Hard upper cap! Unbounded (0) lets bursts exceed HTTP 413 or gRPC 4 MiB max_recv_msg_size.');
+      addSegmented('Compression', [{ v: 'none', l: 'NONE' }, { v: 'snappy', l: 'SNAPPY' }, { v: 'gzip', l: 'GZIP' }, { v: 'zstd', l: 'ZSTD' }], () => c.collector.compression, (v) => { c.collector.compression = v; }, 'ZSTD shrinks wire payload by 76% (prevents 413 / gRPC RESOURCE_EXHAUSTED).');
+      addSegmented('Head Sampling (Edge)', [{ v: 100, l: '100%' }, { v: 50, l: '50%' }, { v: 20, l: '20%' }, { v: 10, l: '10%' }], () => c.collector.headSamplePct, (v) => { c.collector.headSamplePct = v; }, 'probabilistic_sampler cuts trace load early, BUT drops ERROR traces at the same rate!');
+      addToggle('memory_limiter (1st proc)', () => c.collector.memoryLimiter, (v) => { c.collector.memoryLimiter = v; }, 'Must run first in every OTel pipeline to exert clean backpressure instead of OOMKill.');
+      if (c.collector.memoryLimiter) {
+        addToggle('memory_limiter First (Order)', () => c.collector.memLimiterFirst, (v) => { c.collector.memLimiterFirst = v; }, 'Keep ON (#1 in processors list). Turning OFF simulates placing memory_limiter after batch/sampling (burst OOM risk).');
+      }
+      addToggle('Profiles Pipeline (P -> Pyroscope)', () => c.collector.profilesEnabled, (v) => { c.collector.profilesEnabled = v; }, '4th OTel signal (eBPF continuous profiling). Turn OFF for classic 3-signal LGTM or to stop Pyroscope 429 storms.');
+      addToggle('OTTL Cardinality Guard', () => c.collector.dropHighCard, (v) => { c.collector.dropHighCard = v; }, 'transform processor deleting user.id, request.uuid & raw http.target at the edge.');
+      addToggle('OTTL Drop DEBUG Logs', () => c.collector.dropDebugLogs, (v) => { c.collector.dropDebugLogs = v; }, 'filter processor dropping severity_number < INFO before Loki.');
+      addToggle('OTTL PII Redaction', () => c.collector.redactPii, (v) => { c.collector.redactPii = v; }, 'redaction processor masking emails & bearer tokens for compliance.');
+      addToggle('k8sattributes Enrichment', () => c.collector.k8sAttributes, (v) => { c.collector.k8sAttributes = v; }, 'Stamps k8s.pod.name & k8s.namespace.name onto Resource attributes (see Wire tab).');
+      addToggle('file_storage WAL ($15)', () => c.collector.walEnabled, (v) => { c.collector.walEnabled = v; }, 'Persists sending_queue to disk (higher capacity & survives OOM restarts).');
+      addSegmented('scrape_interval', [{ v: 5, l: '5s' }, { v: 15, l: '15s' }, { v: 30, l: '30s' }, { v: 60, l: '60s' }], () => c.collector.scrapeInterval, (v) => { c.collector.scrapeInterval = v; }, 'Prometheus receiver scrape interval (5s triples metric rate).');
+    } else if (id === 'nginx') {
+      const isGrpc = c.collector.protocol === 'otlp_grpc';
+      addStepper('Worker Processes ($18/ea)', () => c.nginx.workers, (v) => { c.nginx.workers = v; }, 1, 8, 'w', 'Scales proxy worker RPS and bandwidth capacity.');
+      addSegmented('Proxy Layer (L4 vs L7)', [{ v: 'l7', l: 'L7 HTTP/gRPC' }, { v: 'l4_tcp', l: 'L4 TCP' }], () => c.nginx.proxyMode, (v) => { c.nginx.proxyMode = v; }, 'L4 TCP load balancers pin HTTP/2 OTLP/gRPC streams onto Gateway Pod 0!');
+      if (isGrpc) {
+        addSegmented('gRPC max_recv_msg_size', [{ v: 4, l: '4 MiB' }, { v: 16, l: '16 MiB' }, { v: 32, l: '32 MiB' }], () => c.nginx.grpcMaxRecvMb, (v) => { c.nginx.grpcMaxRecvMb = v; }, 'Default gRPC limit is 4 MiB. Larger batches fail with permanent RESOURCE_EXHAUSTED (Code 8).');
+      } else {
+        addSegmented('client_max_body_size', [{ v: 1, l: '1 MB' }, { v: 4, l: '4 MB' }, { v: 16, l: '16 MB' }, { v: 64, l: '64 MB' }], () => c.nginx.clientMaxBodyMb, (v) => { c.nginx.clientMaxBodyMb = v; }, 'Must exceed compressed OTLP/HTTP batch MB or NGINX drops permanently with HTTP 413.');
+      }
+      addToggle('upstream keepalive 128', () => c.nginx.keepalive, (v) => { c.nginx.keepalive = v; }, 'Reuses TCP sockets to Gateway; disabling on OTLP/HTTP triggers 502 port exhaustion.');
+      addSegmented('proxy_read_timeout', [{ v: 5, l: '5s' }, { v: 15, l: '15s' }, { v: 30, l: '30s' }, { v: 60, l: '60s' }], () => c.nginx.proxyReadTimeoutS, (v) => { c.nginx.proxyReadTimeoutS = v; }, 'Prevents premature HTTP 504 timeouts during downstream WAL backlogs.');
+      addSegmented('Load Balancing', [{ v: 'round_robin', l: 'RR' }, { v: 'least_conn', l: 'LEAST_CONN' }, { v: 'consistent_hash', l: 'TRACE_HASH' }], () => c.nginx.lbAlgo, (v) => { c.nginx.lbAlgo = v; }, 'TRACE_HASH pins spans with the same trace_id to one Gateway pod for Tail Sampling.');
+      addSegmented('limit_req (RPS)', [{ v: 0, l: 'OFF' }, { v: 80, l: '80' }, { v: 200, l: '200' }, { v: 450, l: '450' }, { v: 900, l: '900' }], () => c.nginx.rateLimitRps, (v) => { c.nginx.rateLimitRps = v; }, 'Optional L7 rate limit (setting below incoming RPS causes 429 drops).');
+      addToggle('X-Scope-OrgID from $host', () => c.nginx.tenantHostHeader, (v) => { c.nginx.tenantHostHeader = v; }, 'Optional L7 map $host -> X-Scope-OrgID header for multi-tenant Mimir/Loki/Tempo isolation (+25% effective tenant quota).');
+      if (c.nginx.tenantHostHeader) {
+        addToggle('Strict 403 Unknown $host', () => c.nginx.strictTenantHost, (v) => { c.nginx.strictTenantHost = v; }, 'Rejects unmapped hostnames with HTTP 403 before forwarding to Gateway.');
+      }
+    } else if (id === 'gateway') {
+      addStepper('Replicas ($35/ea)', () => c.gateway.replicas, (v) => { c.gateway.replicas = v; }, 1, 8, 'x', 'Gateway Collector pool (check Pod Load Balance bars for HTTP/2 pinning!).');
+      addToggle('Clustering / traceID Affinity ($15)', () => c.gateway.clustering, (v) => { c.gateway.clustering = v; }, 'Coordinates trace-ID routing across Gateway replicas for 100% error trace assembly.');
+      addToggle('memory_limiter', () => c.gateway.memoryLimiter, (v) => { c.gateway.memoryLimiter = v; }, 'Guards Gateway RAM during tail_sampling bursts & cardinality spikes.');
+      addToggle('spanmetrics Connector ($10)', () => c.gateway.spanMetrics, (v) => { c.gateway.spanMetrics = v; }, 'Derives RED metrics + Exemplars from traces (watch Mimir series if cardinality is unscrubbed!).');
+      if (c.gateway.spanMetrics) {
+        addSegmented('spanmetrics Pipeline Order', [{ v: 'before_tail', l: 'BEFORE TAIL' }, { v: 'after_tail', l: 'AFTER TAIL' }], () => c.gateway.spanMetricsOrder, (v) => { c.gateway.spanMetricsOrder = v; }, 'Must run BEFORE tail_sampling! Placing it after distorts RED request & error counts.');
+      }
+      addToggle('servicegraph Connector ($8)', () => c.gateway.serviceGraph, (v) => { c.gateway.serviceGraph = v; }, 'Derives service-to-service topology edge metrics from parent/child span pairs.');
+      addToggle('X-Scope-OrgID Tenant Routing', () => c.gateway.tenantRouting, (v) => { c.gateway.tenantRouting = v; }, 'Uses headers_setter / tenant context routing to preserve X-Scope-OrgID across backends.');
+      addToggle('tail_sampling Processor ($20)', () => c.gateway.tailSampling, (v) => { c.gateway.tailSampling = v; }, 'Keeps 100% of ERROR & slow (>500ms) traces while sampling healthy 2xx spans.');
+      if (c.gateway.tailSampling) {
+        addSegmented('Healthy 2xx Sample %', [{ v: 10, l: '10%' }, { v: 20, l: '20%' }, { v: 50, l: '50%' }, { v: 100, l: '100%' }], () => c.gateway.samplePct, (v) => { c.gateway.samplePct = v; }, 'Protects Tempo during trace storms with zero loss of error traces.');
+        addSegmented('decision_wait', [{ v: 2, l: '2s' }, { v: 5, l: '5s' }, { v: 10, l: '10s' }], () => c.gateway.decisionWaitS, (v) => { c.gateway.decisionWaitS = v; }, 'Longer decision_wait holds more complete traces in RAM (raises Gateway memory & latency).');
+      }
+      addToggle('OTTL Cardinality Guard', () => c.gateway.dropHighCard, (v) => { c.gateway.dropHighCard = v; }, 'Central attribute scrubbing before spanmetrics & Mimir/Loki.');
+      addToggle('OTTL Drop DEBUG Logs', () => c.gateway.dropDebugLogs, (v) => { c.gateway.dropDebugLogs = v; }, 'Central DEBUG log filtering before Loki.');
+      addToggle('OTTL PII Redaction', () => c.gateway.redactPii, (v) => { c.gateway.redactPii = v; }, 'Central PII redaction across logs and spans.');
+      addSegmented('Export Compression', [{ v: 'none', l: 'NONE' }, { v: 'gzip', l: 'GZIP' }, { v: 'zstd', l: 'ZSTD' }], () => c.gateway.compression, (v) => { c.gateway.compression = v; }, 'Compresses traffic forwarded to Ingester / LGTM+P.');
+    } else if (id === 'ingester') {
+      addStepper('Replicas ($35/ea)', () => c.ingester.replicas, (v) => { c.ingester.replicas = v; }, 1, 8, 'x', 'Parallel remote_write & OTLP exporter tier.');
+      addSegmented('file_storage WAL Buffer', [{ v: 1500, l: '1.5k' }, { v: 5000, l: '5k' }, { v: 15000, l: '15k' }, { v: 50000, l: '50k' }], () => c.ingester.walBuffer, (v) => { c.ingester.walBuffer = v; }, 'Disk-backed sending_queue absorbing 503 brownouts cleanly.');
+      addToggle('Loki Disk WAL ($5, Alloy v1.8+)', () => c.ingester.lokiWal, (v) => { c.ingester.lokiWal = v; }, 'Native Grafana Alloy loki.write WAL. Without it, logs drop immediately during Loki 503 brownouts.');
+      addToggle('OTLP file_storage WAL', () => c.ingester.otlpFileWal, (v) => { c.ingester.otlpFileWal = v; }, 'Persists OTLP sending_queue (traces, profiles, metrics) to disk across restarts.');
+      addSegmented('num_consumers / shards', [{ v: 2, l: '2' }, { v: 8, l: '8' }, { v: 16, l: '16' }, { v: 48, l: '48' }], () => c.ingester.maxShards, (v) => { c.ingester.maxShards = v; }, 'Parallel flush concurrency to drain WAL after backend recovery.');
+      addToggle('retry_on_failure', () => c.ingester.retryEnabled, (v) => { c.ingester.retryEnabled = v; }, 'Retries transient 503/429 (permanent 413/400 errors are never retried per OTel spec).');
+      addSegmented('Retry Backoff', [{ v: 'aggressive', l: 'AGGRESSIVE' }, { v: 'exponential', l: 'EXPONENTIAL' }], () => c.ingester.retryBackoff, (v) => { c.ingester.retryBackoff = v; }, 'Aggressive retries trigger x3 Retry Storms; Exponential backs off smoothly.');
+      addToggle('Retry Jitter', () => c.ingester.retryJitter, (v) => { c.ingester.retryJitter = v; }, 'Desynchronizes retrying pods to prevent thundering herds.');
+      addSegmented('Export Temporality', [{ v: 'cumulative', l: 'CUMULATIVE' }, { v: 'delta', l: 'DELTA' }], () => c.ingester.temporality, (v) => { c.ingester.temporality = v; }, 'Optional cumulativetodelta conversion to reduce long-lived series state.');
+      addToggle('memory_limiter', () => c.ingester.memoryLimiter, (v) => { c.ingester.memoryLimiter = v; }, 'Protects Ingester pods from OOMKill under WAL replay.');
+    } else {
+      // Backends: LGTM + Pyroscope (read-only live status in Incidents, full quota & fault controls in Lab!)
+      const m = this.sim.metrics;
+      const l = this.sim.lgtm;
+      const statusBox = document.createElement('div');
+      statusBox.className = 'ctrl-row';
+      statusBox.id = 'backends-live-box';
+      statusBox.innerHTML = this._renderBackendsLiveHTML();
+      box.appendChild(statusBox);
+
+      if (isLab) {
+        addSection('Live Fault Injection (503 & Latency)');
+        addToggle('Mimir 503 Brownout', () => l.mimirBrownout, (v) => { l.mimirBrownout = v; }, '', true);
+        addToggle('Loki 503 Brownout', () => l.lokiBrownout, (v) => { l.lokiBrownout = v; }, '', true);
+        addToggle('Tempo 503 Brownout', () => l.tempoBrownout, (v) => { l.tempoBrownout = v; }, '', true);
+        addToggle('Pyroscope 503 Brownout', () => l.pyroscopeBrownout, (v) => { l.pyroscopeBrownout = v; }, '', true);
+        addSlider('Injected Backend Latency', () => l.addedLatencyMs, (v) => { l.addedLatencyMs = v; }, 0, 5000, 100, (v) => `+${v} ms`, 'Tests NGINX proxy_read_timeout & end-to-end p99.');
+
+        addSection('Backend Quotas');
+        addSlider('Mimir Max Active Series', () => l.mimirMaxSeries, (v) => { l.mimirMaxSeries = v; }, 15000, 180000, 5000, (v) => `${(v / 1000).toFixed(0)}k`, '', 'orange');
+        addSlider('Mimir Max Rate', () => l.mimirMaxRate, (v) => { l.mimirMaxRate = v; }, 10000, 90000, 2000, (v) => `${(v / 1000).toFixed(0)}k/s`, '', 'orange');
+        addSlider('Loki Max MB/s', () => l.lokiMaxMbSec, (v) => { l.lokiMaxMbSec = v; }, 6, 60, 2, (v) => `${v} MB/s`, '', 'green');
+        addSlider('Loki Max Streams', () => l.lokiMaxStreams, (v) => { l.lokiMaxStreams = v; }, 4000, 50000, 2000, (v) => `${(v / 1000).toFixed(0)}k`, '', 'green');
+        addSlider('Tempo Max Spans/s', () => l.tempoMaxSpans, (v) => { l.tempoMaxSpans = v; }, 5000, 60000, 2000, (v) => `${(v / 1000).toFixed(0)}k/s`, '', 'purple');
+        addSlider('Pyroscope Max Samples/s', () => l.pyroscopeMaxSamples, (v) => { l.pyroscopeMaxSamples = v; }, 4000, 40000, 2000, (v) => `${(v / 1000).toFixed(0)}k/s`, '', 'pink');
+      } else {
+        const tip = document.createElement('div');
+        tip.className = 'ctrl-help';
+        tip.style.padding = '4px 6px';
+        tip.textContent = `SLO: ${m.slo.toFixed(1)}% · Error Vis: ${m.errVis.toFixed(0)}% · Switch to Live OTel Simulation Lab to adjust backend quotas and inject 503 faults.`;
+        box.appendChild(tip);
+      }
+    }
+  }
+
+  _renderBackendsLiveHTML() {
+    const m = this.sim.metrics;
+    const l = this.sim.lgtm;
+    return `
+      <div style="display:flex;flex-direction:column;gap:5px;font-family:ui-monospace,monospace;font-size:10.5px;">
+        <div style="display:flex;justify-content:space-between;"><span style="color:#f97316;font-weight:800;">MIMIR</span><span>${(m.outMetrics / 1000).toFixed(1)}k/${(l.mimirMaxRate / 1000).toFixed(0)}k/s · SER <strong>${(m.activeSeries / 1000).toFixed(1)}k</strong>/${(l.mimirMaxSeries / 1000).toFixed(0)}k</span></div>
+        <div style="display:flex;justify-content:space-between;"><span style="color:#34d399;font-weight:800;">LOKI</span><span>${m.lokiMbSec.toFixed(1)}/${l.lokiMaxMbSec} MB/s · STR <strong>${(m.activeStreams / 1000).toFixed(1)}k</strong>/${(l.lokiMaxStreams / 1000).toFixed(0)}k</span></div>
+        <div style="display:flex;justify-content:space-between;"><span style="color:#a78bfa;font-weight:800;">TEMPO</span><span>${(m.outTraces / 1000).toFixed(1)}k/${(l.tempoMaxSpans / 1000).toFixed(0)}k sp/s · ERR VIS <strong>${m.errVis.toFixed(0)}%</strong></span></div>
+        <div style="display:flex;justify-content:space-between;"><span style="color:#ec4899;font-weight:800;">PYROSCOPE</span><span>${(this.sim.topology.collector && !this.sim.cfg.collector.profilesEnabled) ? '<span style="color:#94a3b8;">OFF (disabled at Collector)</span>' : `${(m.outProfiles / 1000).toFixed(1)}k/${(l.pyroscopeMaxSamples / 1000).toFixed(0)}k sm/s`}</span></div>
+        <div style="display:flex;justify-content:space-between;"><span style="color:#facc15;font-weight:800;">GRAFANA</span><span>SLO <strong>${m.slo.toFixed(1)}%</strong> · p99 ${m.latencyMs}ms · PII ${m.piiLeaked ? '<strong style="color:#fb7185">LEAK</strong>' : 'OK'}</span></div>
+      </div>
+    `;
+  }
+
+  _refreshFormulaReadout() {
+    const el = document.getElementById('card-formula-box');
+    if (!el) return;
+    const w = this.sim.labWorkload;
+    const m = this.sim.metrics;
+    const histMult = w.histogramMode === 'explicit_15' ? '4.8x (15-bkt)' : '1.0x (Exp)';
+    const scrubbed = this.sim.cfg.collector.dropHighCard || this.sim.cfg.gateway.dropHighCard;
+    el.innerHTML = `Active Series = ${w.services} svc x ${w.metricsPerSvc} m x 25 x ${histMult} x ${scrubbed ? '1.0 (scrubbed)' : w.cardMult.toFixed(1)}${m.spanMetricsSeries > 0 ? ` + ${(m.spanMetricsSeries / 1000).toFixed(1)}k spanmetrics` : ''} = <strong>${(m.activeSeries / 1000).toFixed(1)}k</strong> / ${(this.sim.lgtm.mimirMaxSeries / 1000).toFixed(0)}k`;
   }
 
   _updateInspectorDiag() {
@@ -468,7 +906,10 @@ class AlloyOpsGame {
     this.dom.kpiSeries.textContent = `${(m.activeSeries / 1000).toFixed(0)}k/${(this.sim.lgtm.mimirMaxSeries / 1000).toFixed(0)}k`;
     this.dom.kpiSeries.className = m.activeSeries > this.sim.lgtm.mimirMaxSeries ? 'red' : 'orange';
 
-    this.dom.kpiCost.textContent = sc.sandbox ? `$${m.cost} ∞` : `$${m.cost}/$${sc.budget}`;
+    this.dom.kpiErrVis.textContent = `${m.errVis.toFixed(0)}%`;
+    this.dom.kpiErrVis.className = m.errVis >= 98 ? 'green' : (m.errVis >= 80 ? 'gold' : 'red');
+
+    this.dom.kpiCost.textContent = sc.sandbox ? `$${m.cost}` : `$${m.cost}/$${sc.budget}`;
     this.dom.kpiCost.className = (!sc.sandbox && m.cost > sc.budget) ? 'red' : 'gold';
 
     if (sc.endless) {
@@ -477,6 +918,7 @@ class AlloyOpsGame {
       this.dom.briefFill.style.width = `${Math.round(this.sim.errorBudget)}%`;
     } else if (sc.sandbox) {
       this.dom.kpiGoal.textContent = 'LAB';
+      this.dom.kpiGoal.className = 'cyan';
       this.dom.briefFill.style.width = `${Math.round(m.slo)}%`;
     } else {
       const pct = Math.min(100, Math.round((this.sim.greenHoldSec / Math.max(1, sc.holdSec)) * 100));
@@ -485,26 +927,34 @@ class AlloyOpsGame {
       this.dom.briefFill.style.width = `${pct}%`;
     }
 
-    // Highlight alerting tier tabs in red
     const nd = this.sim.nodes;
     for (const tab of this.dom.tierTabs) {
       const k = tab.dataset.node;
-      const isCrit = k === 'mimir'
-        ? (nd.mimir.health === 'crit' || nd.loki.health === 'crit' || nd.tempo.health === 'crit')
-        : nd[k]?.health === 'crit';
+      const isBypassed = ['collector', 'nginx', 'gateway', 'ingester'].includes(k) && !this.sim.topology[k];
+      const isCrit = !isBypassed && (k === 'mimir'
+        ? (nd.mimir.health === 'crit' || nd.loki.health === 'crit' || nd.tempo.health === 'crit' || nd.pyroscope.health === 'crit')
+        : nd[k]?.health === 'crit');
       tab.classList.toggle('alert', isCrit);
+      tab.classList.toggle('bypassed', isBypassed);
     }
 
-    // Live alertmanager feed
     const critAlerts = this.sim.alerts.filter((a) => a.level === 'crit' || a.level === 'warn').length;
     this.dom.alertCount.textContent = `${critAlerts} EVENTS`;
     this.dom.alertsList.innerHTML = this.sim.alerts.map((a) => `<li class="${a.level}">[${a.t.toFixed(0)}s] ${this._esc(a.text)}</li>`).join('');
 
     this._updateInspectorDiag();
     if (this.inspMode === 'config') {
-      this.dom.inspConfig.textContent = this.sim.generateConfigSnippet(this.selectedNode);
-    } else if (['mimir', 'loki', 'tempo', 'grafana', 'workload'].includes(this.selectedNode)) {
-      this._renderInspector();
+      this.dom.inspConfig.textContent = this.sim.generateConfigSnippet(this.selectedNode, this.configStandard);
+    } else if (this.inspMode === 'wire') {
+      this.dom.inspConfig.textContent = this.sim.generateWirePayload(this.wireSignal);
+    } else {
+      // Smooth live readouts without destroying active range sliders while dragging!
+      this._refreshFormulaReadout();
+      const liveBackends = document.getElementById('backends-live-box');
+      if (liveBackends) liveBackends.innerHTML = this._renderBackendsLiveHTML();
+      if (this.selectedNode === 'workload' && !this.sim.scenario?.sandbox) {
+        this._renderInspector();
+      }
     }
   }
 
@@ -522,8 +972,8 @@ class AlloyOpsGame {
 
     this.dom.ovKicker.textContent = `INCIDENT RESOLVED · ${this.sim.scenario.code}`;
     this.dom.ovTitle.textContent = res.stars === 3 ? 'PRINCIPAL SRE!' : 'PIPELINE STABILIZED!';
-    this.dom.ovDesc.textContent = `Sustained ${res.slo.toFixed(1)}% Grafana SLO under $${res.budget} budget in ${Math.round(res.elapsed)}s! Campaign Score: ${this.campaignScore.toLocaleString()}.`;
-    this.dom.statStars.textContent = '★'.repeat(res.stars) + '☆'.repeat(3 - res.stars);
+    this.dom.ovDesc.textContent = `Sustained ${res.slo.toFixed(1)}% Grafana SLO under $${res.budget} budget in ${Math.round(res.elapsed)}s. Campaign Score: ${this.campaignScore.toLocaleString()}.`;
+    this.dom.statStars.textContent = '*'.repeat(res.stars) + '-'.repeat(3 - res.stars);
     this.dom.statScore.textContent = this.lastRunScore.toLocaleString();
     this.dom.statSlo.textContent = `${res.slo.toFixed(1)}%`;
     this.dom.statCost.textContent = `$${res.cost}`;
@@ -531,7 +981,9 @@ class AlloyOpsGame {
     this.dom.scoreForm.classList.remove('hidden');
     this.dom.lbBox.classList.remove('hidden');
     this.dom.btnStart.textContent = 'Replay Incident';
-    this.dom.btnNext.classList.toggle('hidden', this.scenarioIdx >= SCENARIOS.length - 3);
+    const nextIdx = this.scenarioIdx + 1;
+    const hasNextIncident = nextIdx < SCENARIOS.length && !SCENARIOS[nextIdx].endless && !SCENARIOS[nextIdx].sandbox;
+    this.dom.btnNext.classList.toggle('hidden', !hasNextIncident);
     this.dom.overlay.classList.remove('hidden');
     this._refreshLeaderboard();
   }
@@ -549,7 +1001,7 @@ class AlloyOpsGame {
 
     this.dom.ovKicker.textContent = `ERROR BUDGET EXHAUSTED · WAVE ${res.wave}`;
     this.dom.ovTitle.textContent = 'SHIFT OVER';
-    this.dom.ovDesc.textContent = `You held the LGTM pipeline alive through Wave ${res.wave} (${Math.round(res.elapsed)}s) for ${res.score.toLocaleString()} pts!`;
+    this.dom.ovDesc.textContent = `You held the OpenTelemetry pipeline alive through Wave ${res.wave} (${Math.round(res.elapsed)}s) for ${res.score.toLocaleString()} pts.`;
     this.dom.statStars.textContent = `W${res.wave}`;
     this.dom.statScore.textContent = this.lastRunScore.toLocaleString();
     this.dom.statSlo.textContent = `${res.slo.toFixed(1)}%`;
@@ -557,7 +1009,7 @@ class AlloyOpsGame {
     this.dom.ovStats.classList.remove('hidden');
     this.dom.scoreForm.classList.remove('hidden');
     this.dom.lbBox.classList.remove('hidden');
-    this.dom.btnStart.textContent = 'Start New Shift →';
+    this.dom.btnStart.textContent = 'Start New Shift';
     this.dom.btnNext.classList.add('hidden');
     this.dom.overlay.classList.remove('hidden');
     this._refreshLeaderboard();
@@ -581,8 +1033,8 @@ class AlloyOpsGame {
     }
     this.dom.lbBox.classList.remove('hidden');
     this.dom.lbList.innerHTML = scores.length
-      ? scores.slice(0, 6).map((s, i) => `<li><span><span class="rank">#${i + 1}</span>${this._esc(s.name)}${s.verified ? ' ✓' : ''}</span><strong>${Number(s.score).toLocaleString()}</strong></li>`).join('')
-      : '<li><span style="color:#94a3b8">No on-call legends ranked yet!</span></li>';
+      ? scores.slice(0, 6).map((s, i) => `<li><span><span class="rank">#${i + 1}</span>${this._esc(s.name)}${s.verified ? ' (verified)' : ''}</span><strong>${Number(s.score).toLocaleString()}</strong></li>`).join('')
+      : '<li><span style="color:#94a3b8">No on-call legends ranked yet.</span></li>';
   }
 
   async _submitScore() {
@@ -603,7 +1055,7 @@ class AlloyOpsGame {
       return;
     }
     if (result.scores.length) {
-      this.dom.lbList.innerHTML = result.scores.slice(0, 6).map((s, i) => `<li><span><span class="rank">#${i + 1}</span>${this._esc(s.name)}${s.verified ? ' ✓' : ''}</span><strong>${Number(s.score).toLocaleString()}</strong></li>`).join('');
+      this.dom.lbList.innerHTML = result.scores.slice(0, 6).map((s, i) => `<li><span><span class="rank">#${i + 1}</span>${this._esc(s.name)}${s.verified ? ' (verified)' : ''}</span><strong>${Number(s.score).toLocaleString()}</strong></li>`).join('');
     }
   }
 
