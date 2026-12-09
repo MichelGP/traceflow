@@ -68,12 +68,20 @@ summaryEl.textContent = phoneMode
 
 let currentView = phoneMode ? 'mobile' : 'desktop';
 if (!phoneMode) {
+  let queryView = null;
   try {
-    const savedView = localStorage.getItem(VIEW_KEY);
-    if (savedView === 'mobile' || savedView === 'desktop') {
-      currentView = savedView;
-    }
+    queryView = new URLSearchParams(window.location.search).get('view');
   } catch { /* ignore */ }
+  if (queryView === 'mobile' || queryView === 'desktop') {
+    currentView = queryView;
+  } else {
+    try {
+      const savedView = localStorage.getItem(VIEW_KEY);
+      if (savedView === 'mobile' || savedView === 'desktop') {
+        currentView = savedView;
+      }
+    } catch { /* ignore */ }
+  }
 }
 
 function applyView(mode) {

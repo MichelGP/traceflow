@@ -12,3 +12,8 @@
   - Telemetry beacons (`/api/telemetry`) are capped at 2 KiB, carry zero cookies or PII, collapse unknown routes/slugs into strict low-cardinality enums, and relay exclusively over Caddy's internal `:8091` TLS bridge to `https://smoke.greypixel.nl` while `traceflowd` stays inside the `internal: true` no-egress Docker network.
   - All disk writes use temp-file + atomic rename under mutexes.
 - **Privacy-Preserving Access Logs**: Caddy masks client IPv4 (`/24`) and IPv6 (`/48`) addresses and strips credential headers before logging.
+
+## Commit Security Notes
+
+- **2026-12-09 - Support `?view=mobile` Deep Link & Author SEO Cross-Links (`web/js/plaza.js`, `web/index.html`)**:
+  - Added strict allowlisted `?view=mobile` / `?view=desktop` query-parameter parsing in `web/js/plaza.js` (ignoring any other values; no DOM injection) and added `rel="noopener"` author/ecosystem links plus `Person` JSON-LD `author` metadata in `web/index.html`.
