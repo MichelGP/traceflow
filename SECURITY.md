@@ -15,6 +15,9 @@
 
 ## Commit Security Notes
 
+- **2026-12-10 - Refine `Zabbix Ops` Internal Queue & Poller Physics (`web/games/zabbix-ops/js/*`)**:
+  - Aligned `Zabbix Queue` (`Administration -> Queue`) strictly with overdue scheduled items not delivered by Active Agents, Pollers, or WAN-isolated Proxies (separating it cleanly from internal Preprocessing Queue and History Cache buffers, excluding Dependent/Trapper items, isolating down Active Agents from `StartPollers`, and correcting Passive Proxy trapper load). Zero new external surface or DOM injection risk.
+
 - **2026-12-10 - Add `Zabbix Ops` (Zabbix 7.0 LTS & 8.0 LTS Architecture Simulator, `web/games/zabbix-ops/*`)**:
   - Added a standalone desktop Zabbix 7.0 LTS & 8.0 LTS discrete-time simulator (`scenarios.js`, `sim.js`, `configgen.js`, `configparser.js`, `renderer.js`, `audio.js`, `game.js`, `index.html`, `styles.css`), registered `zabbix-ops` in the low-cardinality telemetry allowlist (`telemetry.go`), launcher (`web/js/games.js`, `web/js/plaza.js`), SEO files, and Go embedded asset tests (`main_test.go`).
   - `configparser.js` parses pasted `zabbix_server.conf`, `zabbix_proxy.conf`, and `postgresql.conf` snippets 100% browser-locally using bounded regexes with zero network requests, zero `eval`, and strict `.textContent` / HTML-escaped rendering across all config, wire, and lint panels under `script-src 'self'`.

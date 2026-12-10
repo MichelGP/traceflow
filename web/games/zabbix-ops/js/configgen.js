@@ -160,8 +160,9 @@ OTLP APM Rate:       ${Math.round(m.outOtlp).toLocaleString()} / ${Math.round(m.
 History Cache Used:  ${sim.nodes.syncer.hcUsedMb}M / ${c.syncer.historyCacheMb}M (${Math.round(sim.nodes.syncer.hcFrac * 100)}%)
 Value Cache Used:    ${sim.nodes.syncer.vcUsedMb}M / ${c.syncer.valueCacheMb}M (Hit: ${m.vcHitPct.toFixed(1)}%)
 Config Cache Used:   ${sim.nodes.preproc.cfgUsedMb}M / ${c.preproc.configCacheMb}M (Sync: ${c.preproc.cacheUpdateFreqS}s)
-Preproc Queue:       ${Math.round(m.preprocQueue).toLocaleString()} items
-Zabbix Queue (>10s): ${Math.round(m.queue10s).toLocaleString()} | (>1m): ${Math.round(m.queue1m).toLocaleString()} | (>10m): ${Math.round(m.queue10m).toLocaleString()}
+Preproc Queue:       ${Math.round(m.preprocQueue).toLocaleString()} items (internal server buffer, NOT Zabbix Queue)
+Zabbix Queue:        ${Math.round(m.queueItems).toLocaleString()} overdue scheduled items (>10s: ${Math.round(m.queue10s)}, >1m: ${Math.round(m.queue1m)}, >10m: ${Math.round(m.queue10m)})
+  Queue Breakdown:   Active Agent=${Math.round(m.queueAgent)}, Poller Lag=${Math.round(m.queuePoller)}, Proxy WAN=${Math.round(m.queueProxyWan)}
 Database Engine:     ${c.db.engine === 'clickhouse' ? 'PG + ClickHouse 8.0' : (c.db.engine === 'timescaledb' ? `PG + TimescaleDB (compress=${c.db.timescaleCompress ? 'ON' : 'OFF'})` : 'PG without TimescaleDB (Housekeeper)')}
 Alert Storm Backlog: ${Math.round(m.alertBacklog)} events (CEP: ${c.syncer.cepEnabled ? 'ON' : 'OFF'})
 Monitoring SLO:      ${m.slo.toFixed(1)}%`;

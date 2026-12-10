@@ -67,7 +67,7 @@ export class ZabbixPipelineSim {
       db:        { id: 'db',        health: 'ok', load: 0, iopsPct: 0, hkLock: false, primaryDown: false, errCode: '', diag: '' },
       historydb: { id: 'historydb', health: 'ok', load: 0, errCode: '', diag: '' },
       valcache:  { id: 'valcache',  health: 'ok', load: 0, hitPct: 100, lowMem: false, errCode: '', diag: '' },
-      queue:     { id: 'queue',     health: 'ok', load: 0, total: 0, q10s: 0, q1m: 0, q10m: 0, errCode: '', diag: '' },
+      queue:     { id: 'queue',     health: 'ok', load: 0, total: 0, q10s: 0, q1m: 0, q10m: 0, qAgent: 0, qPoller: 0, qProxyWan: 0, overdueSec: 0, errCode: '', diag: '' },
       alerts:    { id: 'alerts',    health: 'ok', load: 0, backlog: 0, errCode: '', diag: '' },
       webui:     { id: 'webui',     health: 'ok', load: 0, slo: 100, errCode: '', diag: '' },
     };
@@ -82,6 +82,7 @@ export class ZabbixPipelineSim {
       hcPct: 0, vcHitPct: 100,
       preprocQueue: 0,
       queueItems: 0, queue10s: 0, queue1m: 0, queue10m: 0,
+      queueAgent: 0, queuePoller: 0, queueProxyWan: 0,
       alertBacklog: 0,
       dbIopsPct: 0, dbLatencyMs: 8,
       cost: 0, budget: 350,
@@ -318,9 +319,12 @@ export class ZabbixPipelineSim {
       itemsPerHost: w.itemsPerHost,
       avgIntervalS: w.avgIntervalS,
       nvps: baseNvps,
-      agentNvps: baseNvps * (w.agentRatio || 0.55),
-      snmpNvps: baseNvps * (w.snmpRatio || 0.25),
-      httpDepNvps: baseNvps * (w.httpDepRatio || 0.20),
+      agentNvps: baseNvps * (w.agentRatio ?? 0.55),
+      snmpNvps: baseNvps * (w.snmpRatio ?? 0.25),
+      httpDepNvps: baseNvps * (w.httpDepRatio ?? 0.20),
+      agentRatio: w.agentRatio ?? 0.55,
+      snmpRatio: w.snmpRatio ?? 0.25,
+      httpDepRatio: w.httpDepRatio ?? 0.20,
       unreachablePct,
       snmpBulk: !!w.snmpBulk,
       activeAgents: !!w.activeAgents,
@@ -395,6 +399,15 @@ export class ZabbixPipelineSim {
     const requireApm = !this.scenario.sandbox && w.inOtlp > 500;
     const apmDisabledIntentionally = topo.proxy && !px.apmCollector && !requireApm;
 
+    // Scheduled item share eligible for Zabbix Queue (Dependent & Trapper items never enter Queue!)
+    const activeAgentShare = w.activeAgents ? (w.agentRatio ?? 0.55) : 0;
+    const polledItemShare = (w.activeAgents ? 0 : (w.agentRatio ?? 0.55)) + (w.snmpRatio ?? 0.25) + (w.httpDepRatio ?? 0.20) * 0.25;
+    const scheduledItemsTotal = Math.round(w.hosts * w.itemsPerHost * Math.min(1, activeAgentShare + polledItemShare));
+    // Active Agents that are down/unreachable do NOT occupy pollers - their checks go straight to Zabbix Queue!
+    const downActiveAgentItems = w.activeAgents
+      ? Math.round(w.hosts * Math.max(0, w.unreachablePct - 0.02) * w.itemsPerHost * (w.agentRatio ?? 0.55) * 0.55)
+      : 0;
+
     if (!topo.proxy) {
       nd.proxy.load = 0;
       nd.proxy.pollerBusy = 0;
@@ -410,14 +423,15 @@ export class ZabbixPipelineSim {
         const pass = 1 / pollerBusyFrac;
         proxyDroppedNvps = w.nvps * (1 - pass) * 0.45;
         nvpsAfterProxy = w.nvps - proxyDroppedNvps;
-        pollerDelayedItems = Math.round((w.nvps - nvpsAfterProxy) * 18);
+        pollerDelayedItems = Math.round(w.hosts * w.itemsPerHost * polledItemShare * (1 - pass));
       }
       otlpAfterProxy = w.inOtlp * (c.db.engine === 'clickhouse' ? 1.0 : 0.75);
     } else {
-      const unreachableHosts = w.hosts * w.unreachablePct;
+      // Only hosts with passive/SNMP/HTTP polled interfaces tie up StartPollers / StartPollersUnreachable!
+      const polledUnreachableHosts = w.hosts * w.unreachablePct * Math.min(1, polledItemShare * 1.45);
       const syncTimeoutFactor = px.asyncPollers ? 1.0 : Math.pow(px.timeoutS / 3.0, 1.35);
       const unreachCap = px.replicas * px.unreachablePollers * (px.asyncPollers ? 45 : 8);
-      const unreachSpill = Math.max(0, (unreachableHosts * syncTimeoutFactor) - unreachCap);
+      const unreachSpill = Math.max(0, (polledUnreachableHosts * syncTimeoutFactor) - unreachCap);
 
       const snmpPenalty = (!w.snmpBulk && !px.asyncPollers) ? 3.2 : (!w.snmpBulk ? 1.35 : 1.0);
       const passiveNvps = (w.activeAgents ? 0 : w.agentNvps) + w.snmpNvps * snmpPenalty + w.httpDepNvps * 0.8;
@@ -429,10 +443,10 @@ export class ZabbixPipelineSim {
       let pollPass = 1.0;
       if (pollerBusyFrac > 1.0) {
         pollPass = Math.max(0.22, 1 / pollerBusyFrac);
-        pollerDelayedItems = Math.round(w.nvps * (1 - pollPass) * 26);
+        pollerDelayedItems = Math.round(w.hosts * w.itemsPerHost * polledItemShare * (1 - pollPass));
         nd.proxy.errCode = unreachSpill > 5 ? 'POLL_100' : 'SYNC_SAT';
         nd.proxy.diag = unreachSpill > 5
-          ? `StartPollers blocked 100% by ${Math.round(unreachableHosts)} unreachable hosts (Timeout=${px.timeoutS}s)! Enable 7.0+ Async Pollers, lower Timeout=3s, or raise StartPollersUnreachable.`
+          ? `StartPollers blocked 100% by ${Math.round(polledUnreachableHosts)} unreachable polled hosts (Timeout=${px.timeoutS}s)! Enable 7.0+ Async Pollers, lower Timeout=3s, or raise StartPollersUnreachable.`
           : `Proxy Pollers saturated (${Math.round(pollerBusyFrac * 100)}%) - enable 7.0+ Async Pollers, SNMP Bulk, or add Proxy replicas.`;
       }
 
@@ -516,8 +530,11 @@ export class ZabbixPipelineSim {
       if (Math.random() < 0.35) this._spawnDropSparks('preproc', 4);
     }
 
-    // Trappers (Active Agents + Active Proxies batched ZBXD frames)
-    const trapperDemand = (w.activeAgents || (topo.proxy && px.mode === 'active')) ? nvpsAfterProxy : nvpsAfterProxy * 0.25;
+    // Trappers: Active Proxy pushes hit Server StartTrappers; Passive Proxy is pulled by ProxyPollers.
+    // Without Proxy, Active Agents push straight to Server StartTrappers.
+    const trapperDemand = topo.proxy
+      ? (px.mode === 'active' ? nvpsAfterProxy : nvpsAfterProxy * 0.15)
+      : (w.activeAgents ? nvpsAfterProxy : nvpsAfterProxy * 0.12);
     const trapperCap = pr.trappers * 920;
     nd.preproc.trapBusy = Math.min(1.4, trapperDemand / Math.max(1, trapperCap));
     let trapPass = 1.0;
@@ -737,22 +754,53 @@ export class ZabbixPipelineSim {
     nd.alerts.load = Math.min(1.4, eventsAfterCep / Math.max(1, alertCap) + (nd.alerts.backlog / 4000));
 
     // =========================================================================
-    // OUTPUTS: HISTORY DB, ZABBIX QUEUE (>10s / >1m / >10m) & MONITORING SLO
+    // OUTPUTS: HISTORY DB, ZABBIX QUEUE (OVERDUE SCHEDULED ITEMS ONLY!) & SLO
     // =========================================================================
-    const q10s = Math.round(pollerDelayedItems * 0.55 + nd.preproc.prepQueue * 0.25 + nd.syncer.hcQueue * 0.15);
-    const q1m = Math.round(pollerDelayedItems * 0.35 + nd.preproc.prepQueue * 0.18 + (nd.syncer.hcFrac > 0.65 ? nd.syncer.hcQueue * 0.35 : 0));
-    const q10m = Math.round((pollerBusyFrac > 1.05 ? pollerDelayedItems * 0.25 : 0) + (nd.syncer.hcFrac > 0.9 ? nd.syncer.hcQueue * 0.3 : 0) + (primaryDownOutage ? w.nvps * 1.8 : 0));
-    const totalQueue = q10s + q1m + q10m;
+    // Real Zabbix Administration -> Queue counts scheduled items whose nextcheck
+    // passed without receiving a value from the Agent, Poller, or Proxy.
+    // Dependent/Trapper items, Preprocessing Queue, and normal History Cache buffering
+    // are separate internal queues and do NOT enter Zabbix Queue (unless HC hits 100%
+    // and wedges Trappers so Active Agent/Proxy deliveries themselves time out).
+    const trapperBlockedAgentItems = trapPass < 1.0
+      ? Math.round(scheduledItemsTotal * (1 - trapPass) * 0.45)
+      : 0;
+    const hcWedgedAgentItems = nd.syncer.hcFrac >= 0.99
+      ? Math.round(scheduledItemsTotal * 0.12)
+      : 0;
+    const qAgent = downActiveAgentItems + trapperBlockedAgentItems + hcWedgedAgentItems;
+    const qPoller = pollerDelayedItems;
+    const qProxyWan = (topo.proxy && w.wanDrop)
+      ? Math.round(Math.min(scheduledItemsTotal, nd.proxy.bufQueue * 0.35 + w.nvps * 1.2))
+      : 0;
+    const totalQueue = qAgent + qPoller + qProxyWan;
+
+    if (totalQueue > 0) {
+      nd.queue.overdueSec = Math.min(900, nd.queue.overdueSec + dt * 4.5);
+    } else {
+      nd.queue.overdueSec = Math.max(0, nd.queue.overdueSec - dt * 12);
+    }
+    const age = nd.queue.overdueSec;
+    const frac10m = age > 60 ? Math.min(0.45, (age - 60) / 140) : 0;
+    const frac1m = age > 15 ? Math.min(0.65, (age - 15) / 55) * (1 - frac10m) : 0;
+    const frac10s = Math.max(0, 1 - frac10m - frac1m);
+
+    const q10m = Math.round(totalQueue * frac10m);
+    const q1m = Math.round(totalQueue * frac1m);
+    const q10s = Math.max(0, totalQueue - q1m - q10m);
+
     nd.queue.q10s = q10s;
     nd.queue.q1m = q1m;
     nd.queue.q10m = q10m;
+    nd.queue.qAgent = qAgent;
+    nd.queue.qPoller = qPoller;
+    nd.queue.qProxyWan = qProxyWan;
     nd.queue.total = totalQueue;
     nd.queue.load = Math.min(1.4, totalQueue / 2500);
-    if (totalQueue > 800) {
+    if (totalQueue > 400) {
       nd.queue.errCode = 'QUEUE!';
-      nd.queue.diag = `Zabbix Queue backed up (>10s: ${q10s}, >1m: ${q1m}, >10m: ${q10m}) - inspect red/amber tiers.`;
+      nd.queue.diag = `Overdue scheduled items not delivered (${totalQueue.toLocaleString()}): Agent=${qAgent}, Poller=${qPoller}, ProxyWAN=${qProxyWan} (>10s:${q10s}, >1m:${q1m}, >10m:${q10m}).`;
     } else {
-      nd.queue.diag = `Zabbix Queue clean (>10s: ${q10s}, >1m: ${q1m}, >10m: ${q10m}).`;
+      nd.queue.diag = `Zabbix Queue clean (Agent:${qAgent}, Poller:${qPoller}, ProxyWAN:${qProxyWan}). Separate from Preproc Q & History Cache.`;
     }
 
     nd.historydb.load = Math.min(1.4, dbTotalLoad);
@@ -816,6 +864,9 @@ export class ZabbixPipelineSim {
       queue10s: q10s,
       queue1m: q1m,
       queue10m: q10m,
+      queueAgent: qAgent,
+      queuePoller: qPoller,
+      queueProxyWan: qProxyWan,
       alertBacklog: Math.round(nd.alerts.backlog),
       dbIopsPct: nd.db.iopsPct,
       dbLatencyMs,

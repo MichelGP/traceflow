@@ -767,8 +767,9 @@ class ZabbixOpsGame {
       <div style="display:flex;flex-direction:column;gap:5px;font-family:ui-monospace,monospace;font-size:10.5px;">
         <div style="display:flex;justify-content:space-between;"><span style="color:#38bdf8;font-weight:800;">NVPS / OTLP</span><span><strong>${m.outNvps.toLocaleString()}</strong>/${m.inNvps.toLocaleString()} NVPS · <strong>${m.outOtlp.toLocaleString()}</strong> OT</span></div>
         <div style="display:flex;justify-content:space-between;"><span style="color:#f97316;font-weight:800;">VALUE CACHE</span><span>HIT <strong>${m.vcHitPct.toFixed(1)}%</strong> · ${nd.syncer.vcUsedMb}M/${this.sim.cfg.syncer.valueCacheMb}M</span></div>
-        <div style="display:flex;justify-content:space-between;"><span style="color:#a78bfa;font-weight:800;">ZBX QUEUE</span><span>&gt;10s:<strong>${m.queue10s}</strong> · &gt;1m:<strong>${m.queue1m}</strong> · &gt;10m:<strong>${m.queue10m}</strong></span></div>
-        <div style="display:flex;justify-content:space-between;"><span style="color:#ec4899;font-weight:800;">PREPROC Q</span><span><strong>${m.preprocQueue.toLocaleString()}</strong> items · CFG ${nd.preproc.cfgUsedMb}M/${this.sim.cfg.preproc.configCacheMb}M</span></div>
+        <div style="display:flex;justify-content:space-between;"><span style="color:#a78bfa;font-weight:800;">ZBX QUEUE</span><span><strong>${m.queueItems}</strong> (Agent:${m.queueAgent} · Poll:${m.queuePoller} · WAN:${m.queueProxyWan})</span></div>
+        <div style="display:flex;justify-content:space-between;"><span style="color:#94a3b8;font-weight:700;">QUEUE AGE</span><span>&gt;10s:<strong>${m.queue10s}</strong> · &gt;1m:<strong>${m.queue1m}</strong> · &gt;10m:<strong>${m.queue10m}</strong></span></div>
+        <div style="display:flex;justify-content:space-between;"><span style="color:#ec4899;font-weight:800;">PREPROC Q</span><span><strong>${m.preprocQueue.toLocaleString()}</strong> (internal) · CFG ${nd.preproc.cfgUsedMb}M/${this.sim.cfg.preproc.configCacheMb}M</span></div>
         <div style="display:flex;justify-content:space-between;"><span style="color:#facc15;font-weight:800;">ALERTS / SLO</span><span>BKLG <strong>${m.alertBacklog}</strong> · SLO <strong>${m.slo.toFixed(1)}%</strong></span></div>
       </div>
     `;

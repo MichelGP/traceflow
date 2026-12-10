@@ -541,9 +541,9 @@ export class ZabbixOpsRenderer {
       ctx.fillText(node.lowMem ? `LOW MEM! ${node.hitPct.toFixed(0)}%` : `HIT ${node.hitPct.toFixed(1)}%`, x + 11, y + 31);
       this._drawSlimBar(ctx, x + 11, y + box.h - 9, box.w - 18, node.load, node.lowMem ? '#f43f5e' : '#f97316');
     } else if (id === 'queue') {
-      ctx.fillStyle = node.total > 800 ? '#fb7185' : '#c4b5fd';
-      ctx.fillText(`>1m:${node.q1m} >10m:${node.q10m}`, x + 11, y + 31);
-      this._drawSlimBar(ctx, x + 11, y + box.h - 9, box.w - 18, node.load, node.total > 800 ? '#f43f5e' : '#a78bfa');
+      ctx.fillStyle = node.total > 400 ? '#fb7185' : '#c4b5fd';
+      ctx.fillText(`A:${node.qAgent} P:${node.qPoller} W:${node.qProxyWan}`, x + 11, y + 31);
+      this._drawSlimBar(ctx, x + 11, y + box.h - 9, box.w - 18, node.load, node.total > 400 ? '#f43f5e' : '#a78bfa');
     } else if (id === 'alerts') {
       ctx.fillStyle = node.backlog > 300 ? '#fb7185' : '#f9a8d4';
       ctx.fillText(`BKLG ${Math.round(node.backlog)} · ${sim.cfg.syncer.cepEnabled ? 'CEP' : 'RAW'}`, x + 11, y + 31);
@@ -649,10 +649,10 @@ export class ZabbixOpsRenderer {
         maxVal: 100,
       },
       {
-        title: 'ZABBIX QUEUE (>10s/>1m)',
-        val: `${sim.metrics.queueItems} (${sim.metrics.queue1m} >1m)`,
+        title: 'ZABBIX QUEUE (UNDELIVERED)',
+        val: `${sim.metrics.queueItems} (A:${sim.metrics.queueAgent} P:${sim.metrics.queuePoller})`,
         data: sim.history.queue,
-        color: sim.metrics.queueItems > 800 ? '#f43f5e' : '#a78bfa',
+        color: sim.metrics.queueItems > 400 ? '#f43f5e' : '#a78bfa',
         maxVal: Math.max(1000, ...sim.history.queue, 1),
       },
       {
