@@ -23,7 +23,8 @@
 - [Orbital Synth](https://traceflow.nl/games/orbital-synth/): Widescreen gravity-driven generative synthesizer studio with 5 procedural Web Audio voices, 8 Harmony Puzzles, saved patches, and stereo WAV export.
 - [Neon Bastion: Overdrive](https://traceflow.nl/games/neon-bastion-desktop/): Zoomed-out 28x16 dual-front desktop tower defense with procedural maps every match, 6 heavy weapons including Stretch-Locked Plasma Railgun, dramatic sparks/explosions, Killstreak Announcer, and localized Neon Nuke.
 - [Boilerworks: Blueprint Lab](https://traceflow.nl/games/boilerworks-desktop/): Widescreen 18x11 cutaway engineering desk with 14 multi-stage contracts, live telemetry inspector, Blueprint & Graph Paper modes, save/load blueprints, and Free Sketch Sandbox.
-- [Alloy Ops](https://traceflow.nl/games/alloy-ops/): Desktop Grafana Alloy (Prometheus & OpenTelemetry), NGINX front proxy, and LGTM (Loki, Grafana, Tempo, Mimir) observability pipeline simulator with live Alloy River / `nginx.conf` generation, 7 SRE incidents, Endless On-Call Chaos, and Free Lab Sandbox.
+- [OTel & Alloy Ops](https://traceflow.nl/games/alloy-ops/): Desktop 4-signal OpenTelemetry Collector, Grafana Alloy (Multi-Signal WAL), NGINX L4/L7 gRPC proxy, and LGTM + Pyroscope pipeline simulator with 12 SRE incidents, swappable topologies, multi-standard YAML/Alloy export & config importer, and Live Lab (`?mode=lab`).
+- [Zabbix Ops](https://traceflow.nl/games/zabbix-ops/): Desktop Zabbix 7.0 LTS & Zabbix 8.0 LTS architecture simulator with live NVPS, 7.0 Async Pollers & Hybrid Proxy Buffer, Config/History/Value Caches, Zabbix Queue (`>10s`/`>1m`/`>10m`), PostgreSQL with/without TimescaleDB & ClickHouse 8.0, Native OTLP APM, CEP cause/symptom correlation, 12 SRE incidents, and browser-local `zabbix_server.conf` / `zabbix_proxy.conf` importer (`?mode=lab`).
 
 ## Platform Features & Discovery
 

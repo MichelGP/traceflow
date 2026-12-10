@@ -190,6 +190,16 @@ func TestHealthAndEmbeddedArcadeAssets(t *testing.T) {
 		{"/games/alloy-ops/js/renderer.js", "AlloyOpsRenderer"},
 		{"/games/alloy-ops/js/audio.js", "AlloyAudio"},
 		{"/games/alloy-ops/js/game.js", "AlloyOpsGame"},
+		// Desktop Edition: Zabbix Ops (7.0 LTS & 8.0 LTS)
+		{"/games/zabbix-ops/", "ZABBIX"},
+		{"/games/zabbix-ops/styles.css", ".ops-shell"},
+		{"/games/zabbix-ops/js/scenarios.js", "SCENARIOS"},
+		{"/games/zabbix-ops/js/configgen.js", "generateWirePayload"},
+		{"/games/zabbix-ops/js/configparser.js", "parseAndApplyConfig"},
+		{"/games/zabbix-ops/js/sim.js", "ZabbixPipelineSim"},
+		{"/games/zabbix-ops/js/renderer.js", "ZabbixOpsRenderer"},
+		{"/games/zabbix-ops/js/audio.js", "ZabbixAudio"},
+		{"/games/zabbix-ops/js/game.js", "ZabbixOpsGame"},
 	}
 
 	for _, redirPath := range []string{"/games", "/games/"} {

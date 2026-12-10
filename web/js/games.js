@@ -194,6 +194,17 @@ export const DESKTOP_GAMES = [
     scored: true,
     stagePrefix: 'INC ',
   },
+  {
+    id: 'zabbix-ops',
+    title: 'Zabbix Ops',
+    tag: 'ZABBIX 7.0 · 8.0 LTS · PG/TSDB/CH',
+    desc: 'Complete Zabbix 7.0 LTS & 8.0 LTS monitoring simulator: live NVPS, 7.0 Async Pollers & Hybrid Proxy Buffer, Config/History/Value Caches, Zabbix Queue, PG with/without TimescaleDB & ClickHouse 8.0, Native OTLP APM, CEP correlation, and live zabbix_server.conf import.',
+    href: '/games/zabbix-ops/',
+    accent: '#ef4444',
+    preview: 'zabbixops',
+    scored: true,
+    stagePrefix: 'ZBX ',
+  },
 ];
 
 export const ALL_SCORED_GAMES = [...GAMES, ...DESKTOP_GAMES].filter((g) => g.scored);

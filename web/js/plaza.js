@@ -102,7 +102,7 @@ function applyView(mode) {
       ? '100% browser · touch arcade'
       : (isDesk
         ? 'widescreen desktop studio & tactical command · switch to 📱 Arcade for phone games'
-        : 'phone-first 4×4 arcade · switch to 🖥️ Desktop for Orbital Synth, Overdrive TD, Boilerworks Lab & Alloy Ops');
+        : 'phone-first 4×4 arcade · switch to 🖥️ Desktop for Orbital Synth, Overdrive TD, Boilerworks Lab, OTel & Alloy Ops & Zabbix Ops');
   }
 }
 
@@ -1766,6 +1766,100 @@ function drawAlloyOpsPreview(ctx, t, w = 360, h = 225) {
   ctx.stroke();
 }
 
+function drawZabbixOpsPreview(ctx, t, w, h) {
+  ctx.fillStyle = '#0b0e14';
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.strokeStyle = 'rgba(239, 68, 68, 0.08)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < w; x += 24) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+  for (let y = 0; y < h; y += 24) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+
+  const cy = h * 0.44;
+  const nodes = [
+    { x: w * 0.13, y: cy, col: '#f97316', lbl: 'PRX' },
+    { x: w * 0.35, y: cy, col: '#a78bfa', lbl: 'PRE' },
+    { x: w * 0.57, y: cy, col: '#ef4444', lbl: 'SYN' },
+    { x: w * 0.78, y: cy, col: '#22c55e', lbl: 'DB' },
+  ];
+  const outs = [
+    { x: w * 0.92, y: cy - 30, col: '#38bdf8', lbl: 'CH' },
+    { x: w * 0.92, y: cy,      col: '#f97316', lbl: 'VC' },
+    { x: w * 0.92, y: cy + 30, col: '#facc15', lbl: 'Q' },
+  ];
+
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+  ctx.lineWidth = 2.4;
+  for (let i = 0; i < nodes.length - 1; i++) {
+    ctx.beginPath();
+    ctx.moveTo(nodes[i].x + 18, cy);
+    ctx.lineTo(nodes[i + 1].x - 18, cy);
+    ctx.stroke();
+  }
+  for (const o of outs) {
+    ctx.beginPath();
+    ctx.moveTo(nodes[3].x + 18, cy);
+    ctx.lineTo(o.x - 13, o.y);
+    ctx.stroke();
+  }
+
+  const sigCols = ['#38bdf8', '#f97316', '#ec4899'];
+  for (let i = 0; i < 9; i++) {
+    const u = (t * 0.65 + i * 0.11) % 1;
+    const px = nodes[0].x + u * (nodes[3].x - nodes[0].x);
+    const py = cy + ((i % 3) - 1) * 7;
+    ctx.fillStyle = sigCols[i % 3];
+    ctx.beginPath();
+    ctx.arc(px, py, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.font = '800 9px ui-monospace, monospace';
+  ctx.textAlign = 'center';
+  for (const n of nodes) {
+    ctx.fillStyle = '#131a2a';
+    ctx.strokeStyle = n.col;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(n.x - 18, n.y - 22, 36, 44, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(n.lbl, n.x, n.y + 3);
+  }
+
+  for (const b of outs) {
+    ctx.fillStyle = '#131a2a';
+    ctx.strokeStyle = b.col;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(b.x - 12, b.y - 10, 24, 20, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = b.col;
+    ctx.fillText(b.lbl, b.x, b.y + 3);
+  }
+
+  const sy = h * 0.78;
+  ctx.fillStyle = 'rgba(15, 20, 32, 0.9)';
+  ctx.strokeStyle = 'rgba(239, 68, 68, 0.28)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(14, sy - 16, w - 28, 36, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = '#ef4444';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  for (let k = 0; k <= 36; k++) {
+    const px = 20 + (k / 36) * (w - 40);
+    const py = sy + 6 - (Math.sin(t * 2.2 + k * 0.3) * 5 + Math.cos(k * 0.25) * 4 + 9);
+    if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+}
+
 function tick(now) {
   const t = now * 0.001;
   drawBg(t);
@@ -1774,6 +1868,7 @@ function tick(now) {
     else if (p.type === 'overdrive') drawOverdrivePreview(p.ctx, t, p.w, p.h);
     else if (p.type === 'boilerworks' || p.type === 'boilerworks-desk') drawBoilerworksPreview(p.ctx, t, p.w, p.h);
     else if (p.type === 'alloyops') drawAlloyOpsPreview(p.ctx, t, p.w, p.h);
+    else if (p.type === 'zabbixops') drawZabbixOpsPreview(p.ctx, t, p.w, p.h);
     else if (p.type === 'turbo84') drawTurbo84Preview(p.ctx, t);
     else if (p.type === 'breaker') drawBreakerPreview(p.ctx, t);
     else if (p.type === 'bastion') drawBastionPreview(p.ctx, t);
